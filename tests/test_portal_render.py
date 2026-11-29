@@ -142,6 +142,29 @@ def test_quad_smoother_non_finite_first_frame_returns_none():
     assert smoother.update(np.full((4, 2), np.nan, dtype=np.float32)) is None
 
 
+def test_quad_smoother_accepts_list_quads():
+    # A quad passed as a plain list of points used to crash on the
+    # second update: a list has no .shape, so the shape comparison
+    # raised AttributeError and killed the render loop.
+    smoother = portal_app.QuadSmoother(alpha=0.35)
+    quad = [[40, 30], [120, 30], [120, 70], [40, 70]]
+
+    first = smoother.update(quad)
+    assert np.allclose(first, np.array(quad, dtype=np.float32))
+    second = smoother.update(quad)
+    assert np.allclose(second, np.array(quad, dtype=np.float32))
+    assert isinstance(smoother.smoothed, np.ndarray)
+
+
+def test_quad_smoother_drops_unparseable_quad():
+    smoother = portal_app.QuadSmoother(alpha=0.35)
+    good = np.array([[40, 30], [120, 30], [120, 70], [40, 70]], dtype=np.float32)
+    smoother.update(good)
+
+    assert np.allclose(smoother.update("not-a-quad"), good)
+    assert np.isfinite(smoother.smoothed).all()
+
+
 def test_portal_glow_only_brightens():
     frame = np.full((200, 200, 3), 100, dtype=np.uint8)
     before = frame.copy()

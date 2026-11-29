@@ -175,6 +175,16 @@ class QuadSmoother:
         self.smoothed = None
 
     def update(self, quad_pts):
+        # A quad handed in as a plain list of points (from JSON, or a
+        # caller building one by hand) used to pass the finite check
+        # and then crash on the next frame: a list has no .shape, so
+        # the shape comparison raised AttributeError and killed the
+        # render loop. Normalise to an array up front; a value that
+        # is not a quad at all is dropped like a non-finite frame.
+        try:
+            quad_pts = np.asarray(quad_pts, dtype=np.float32)
+        except (TypeError, ValueError):
+            return self.smoothed
         # A glitchy landmark (NaN/inf) makes the quad non-finite; the
         # EMA below would store it and stay NaN forever (0.35*x +
         # 0.65*nan == nan), so the portal could never recover. Drop
