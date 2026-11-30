@@ -268,6 +268,25 @@ FEATHER_PX = 8   # mask edge softened by a few pixels (blend margin)
 FEATHER_SIGMA = 2.0  # Gaussian sigma of the feather
 
 
+def _as_quad(quad_pts):
+    """Normalise a quad to a finite (4, 2) float32 array, or None.
+
+    The smoother already normalises list quads, but these render
+    functions are public too: a plain list of points (from JSON, or a
+    caller building one by hand) used to crash on quad_pts[:, 0] with
+    TypeError, and a NaN point made math.floor raise ValueError, so
+    one bad quad killed the render loop. A value that is not a quad
+    at all is dropped like a non-finite frame.
+    """
+    try:
+        quad = np.asarray(quad_pts, dtype=np.float32)
+    except (TypeError, ValueError):
+        return None
+    if quad.shape != (4, 2) or not np.isfinite(quad).all():
+        return None
+    return quad
+
+
 def render_portal_into_quad(frame, effect_fn, quad_pts,
                             prev_effect_fn=None, blend=1.0, alpha=1.0):
     """
@@ -305,6 +324,9 @@ def render_portal_into_quad(frame, effect_fn, quad_pts,
     # main loop, but the parameter is public, so clamp it here like
     # alpha rather than trusting every caller.
     blend = max(0.0, min(1.0, float(blend)))
+    quad_pts = _as_quad(quad_pts)
+    if quad_pts is None:
+        return
     h, w = frame.shape[:2]
     x_min = max(int(math.floor(np.min(quad_pts[:, 0]))) - FEATHER_PX, 0)
     x_max = min(int(math.ceil(np.max(quad_pts[:, 0]))) + FEATHER_PX, w)
@@ -351,6 +373,9 @@ def draw_portal_glow(frame, quad_pts, color, intensity):
     # An intensity above 1 wrapped uint8 (1.004 -> 256 -> 0 made the
     # glow vanish, 1.5 came back dimmer than full); saturate to 0..1.
     intensity = max(0.0, min(1.0, intensity))
+    quad_pts = _as_quad(quad_pts)
+    if quad_pts is None:
+        return
     h, w = frame.shape[:2]
     x_min = max(int(math.floor(np.min(quad_pts[:, 0]))) - GLOW_PAD, 0)
     x_max = min(int(math.ceil(np.max(quad_pts[:, 0]))) + GLOW_PAD, w)
@@ -394,6 +419,9 @@ def draw_corner_accents(frame, quad_pts, color, t, alpha=1.0, length=16):
     oriented toward the box center, with a gentle per-corner shimmer.
     `alpha` fades them with the portal.
     """
+    quad_pts = _as_quad(quad_pts)
+    if quad_pts is None:
+        return
     cx = float(np.mean(quad_pts[:, 0]))
     cy = float(np.mean(quad_pts[:, 1]))
     for i, pt in enumerate(quad_pts):

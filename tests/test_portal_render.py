@@ -185,6 +185,52 @@ def test_corner_accents_draw_at_corners():
     assert np.array_equal(frame[100, 100], np.array([100, 100, 100], dtype=np.uint8))
 
 
+def test_render_functions_accept_plain_list_quad():
+    # A quad handed in as a plain list of points (from JSON, or a
+    # caller building one by hand) used to crash render_portal_into_quad,
+    # draw_portal_glow and draw_corner_accents on quad_pts[:, 0] with
+    # TypeError — the same crash the QuadSmoother fix already covers
+    # for the smoother. A list quad must render exactly like the array.
+    quad_list = [[50, 50], [150, 50], [150, 150], [50, 150]]
+    for fn, args in (
+        (portal_app.render_portal_into_quad, (_solid(200), quad_list)),
+        (portal_app.draw_portal_glow, (quad_list, (0, 0, 255))),
+        (portal_app.draw_corner_accents, (quad_list, (0, 255, 0))),
+    ):
+        listed = np.full((200, 200, 3), 100, dtype=np.uint8)
+        arrayed = np.full((200, 200, 3), 100, dtype=np.uint8)
+        kwargs = {"intensity": 1.0} if fn is portal_app.draw_portal_glow else (
+            {"t": 0.0} if fn is portal_app.draw_corner_accents else {}
+        )
+        fn(listed, *args, **kwargs)
+        # Re-run the array form directly for a clean comparison.
+        if fn is portal_app.render_portal_into_quad:
+            fn(arrayed, _solid(200), _quad())
+        elif fn is portal_app.draw_portal_glow:
+            fn(arrayed, _quad(), (0, 0, 255), intensity=1.0)
+        else:
+            fn(arrayed, _quad(), (0, 255, 0), t=0.0)
+        assert np.array_equal(listed, arrayed)
+        assert np.any(listed != 100)
+
+
+def test_render_functions_drop_malformed_quad():
+    # A NaN point or a wrong-shaped quad must be dropped like a
+    # non-finite frame, not raise in math.floor or the mask code.
+    bad_quads = [
+        [[50, 50], [150, 50], [150, 150], [50, float("nan")]],
+        [[50, 50], [150, 50], [150, 150]],  # only 3 points
+        "not-a-quad",
+    ]
+    for bad in bad_quads:
+        frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+        before = frame.copy()
+        portal_app.render_portal_into_quad(frame, _solid(200), bad)
+        portal_app.draw_portal_glow(frame, bad, (0, 0, 255), intensity=1.0)
+        portal_app.draw_corner_accents(frame, bad, (0, 255, 0), t=0.0)
+        assert np.array_equal(frame, before)
+
+
 def test_particles_spawn_drift_and_expire():
     particles = []
     portal_app.spawn_particles(particles, _quad(), 5)
