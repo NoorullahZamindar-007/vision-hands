@@ -126,3 +126,24 @@ def test_scalar_and_none_distances_do_not_break_trigger():
     assert trigger.update(0.050) is True
     assert trigger.update(float("nan")) is False  # non-finite scalar: no pinch
     assert trigger.update("0.04") is False  # non-numeric scalar: no pinch
+
+
+def test_numpy_scalar_distances_fire_like_python_floats():
+    # Landmark math in numpy hands back np.float32/np.float64: a single
+    # np.float32 reading used to raise TypeError ("numpy.float32 object
+    # is not iterable") and np floats inside a list were silently
+    # dropped by the (int, float) filter, so a numpy-computed pinch
+    # never fired. A bool stays excluded (True is a Real) and a NaN
+    # numpy scalar behaves like a NaN float.
+    pytest.importorskip("numpy")
+    import numpy as np
+
+    trigger = PinchTrigger(0.055, 0.070)
+    assert trigger.update(np.float32(0.050)) is True  # single reading: pinch
+    assert trigger.update(np.float64(0.04)) is False  # still disarmed
+    assert trigger.update(np.float32(float("nan"))) is False  # no pinch, re-arms
+    assert trigger.armed is True
+    assert trigger.update([np.float32(0.050)]) is True  # list of numpy floats: pinch
+    assert trigger.update([np.float64(0.080)]) is False  # released
+    assert trigger.update([True]) is False  # bool is not a distance
+    assert trigger.update([np.float32(0.050)]) is True

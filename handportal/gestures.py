@@ -1,6 +1,7 @@
 """Gesture primitives independent from MediaPipe's runtime."""
 
 import math
+import numbers
 from dataclasses import dataclass
 
 
@@ -37,7 +38,13 @@ class PinchTrigger:
         # non-iterable instead of treating it as one reading (or none).
         if distances is None:
             distances = []
-        elif isinstance(distances, (int, float)) and not isinstance(distances, bool):
+        # numbers.Real covers numpy scalars too: a single np.float32
+        # reading used to fall through to the generator below and raise
+        # TypeError ("numpy.float32 object is not iterable"), killing
+        # the gesture loop, and np floats inside a list were silently
+        # dropped by the (int, float) filter, so a pinch computed in
+        # numpy never fired. Bools stay excluded (True is a Real).
+        elif isinstance(distances, numbers.Real) and not isinstance(distances, bool):
             distances = [distances]
         # A non-finite reading (NaN/inf from a glitchy landmark) is not a
         # pinch, but it is also not a release: comparing against it is
@@ -50,7 +57,7 @@ class PinchTrigger:
         # and kill the gesture loop; drop those the same way.
         values = tuple(
             d for d in distances
-            if isinstance(d, (int, float)) and not isinstance(d, bool) and math.isfinite(d)
+            if isinstance(d, numbers.Real) and not isinstance(d, bool) and math.isfinite(d)
         )
         if self.armed and any(d < self.enter_threshold for d in values):
             self.armed = False
