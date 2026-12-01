@@ -253,6 +253,34 @@ def test_particles_spawn_drift_and_expire():
     assert portal_app.update_particles(alive, dt=2.0) == []
 
 
+def test_spawn_particles_drops_malformed_quad():
+    # A malformed quad used to raise inside the render loop (a short
+    # list hit IndexError on corners[3], None hit TypeError) even
+    # though the portal itself was already dropped for that frame.
+    for bad in (None, [(50.0, 50.0), (150.0, 50.0)], "not a quad"):
+        particles = []
+        portal_app.spawn_particles(particles, bad, 5)
+        assert particles == []
+    nan_quad = _quad()
+    nan_quad[0, 0] = float("nan")
+    particles = []
+    portal_app.spawn_particles(particles, nan_quad, 5)
+    assert particles == []
+
+
+def test_spawn_particles_accepts_plain_list_quad():
+    # A list of four points is a natural quad from JSON or a caller
+    # building one by hand; it must spawn like the array form.
+    particles = []
+    portal_app.spawn_particles(particles, _quad().tolist(), 3)
+
+    assert len(particles) == 3
+    assert all(
+        (p.x, p.y) in {(50.0, 50.0), (150.0, 50.0), (150.0, 150.0), (50.0, 150.0)}
+        for p in particles
+    )
+
+
 def test_draw_particles_marks_the_frame():
     frame = np.full((200, 200, 3), 100, dtype=np.uint8)
     particles = [portal_app.Particle(100.0, 100.0, 0.0, 0.0, 1.0, 0.4)]

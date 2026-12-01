@@ -458,7 +458,14 @@ class Particle:
 def spawn_particles(particles, quad_pts, count):
     if len(particles) >= MAX_PARTICLES:
         return
-    corners = quad_pts
+    # The render functions above normalise the quad first; spawn did
+    # not, so a malformed quad (None, a short list, a NaN point) raised
+    # IndexError/TypeError here and killed the render loop, even though
+    # the portal itself was already dropped for that frame. Spawn
+    # nothing instead; the next good frame spawns again.
+    corners = _as_quad(quad_pts)
+    if corners is None:
+        return
     for _ in range(count):
         c = corners[random.randrange(4)]
         ang = random.uniform(0, 2 * math.pi)
