@@ -485,6 +485,11 @@ def spawn_particles(particles, quad_pts, count):
 
 
 def update_particles(particles, dt):
+    # A negative dt (a caller passing wall-clock time across an
+    # adjustment) used to grow particle life and accelerate them
+    # (drag > 1); time never runs backwards in the loop, so clamp it
+    # and leave the particles untouched for that step.
+    dt = max(0.0, dt)
     drag = math.exp(-1.8 * dt)
     alive = []
     for p in particles:
@@ -501,7 +506,9 @@ def update_particles(particles, dt):
 
 def draw_particles(frame, particles, color):
     for p in particles:
-        a = max(0.0, p.life / p.max_life)
+        # A particle with max_life 0 used to raise ZeroDivisionError
+        # here; it has no life left to show, so draw it fully faded.
+        a = max(0.0, p.life / p.max_life) if p.max_life else 0.0
         r = max(1, int(round(p.size * (2.2 + 3.0 * a))))
         cv2.circle(frame, (int(p.x), int(p.y)), r, _dim(color, 0.65 * a), -1, cv2.LINE_AA)
 

@@ -459,3 +459,25 @@ def test_build_quad_returns_none_for_short_or_malformed_hand():
         )
         is None
     )
+
+
+def test_update_particles_ignores_negative_dt():
+    # A negative dt used to grow particle life and accelerate them
+    # (drag > 1); time never runs backwards, so the step is a no-op.
+    particles = [portal_app.Particle(100.0, 100.0, 10.0, 0.0, 0.5, 0.4)]
+
+    alive = portal_app.update_particles(particles, dt=-0.1)
+
+    assert len(alive) == 1
+    assert alive[0].life == 0.5
+    assert (alive[0].x, alive[0].y) == (100.0, 100.0)
+    assert alive[0].vx == 10.0
+
+
+def test_draw_particles_tolerates_zero_max_life():
+    # A particle with max_life 0 used to raise ZeroDivisionError; it
+    # has no life left to show, so it draws fully faded instead.
+    frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+    particles = [portal_app.Particle(100.0, 100.0, 0.0, 0.0, 0.0, 0.4)]
+
+    portal_app.draw_particles(frame, particles, (0, 255, 0))
