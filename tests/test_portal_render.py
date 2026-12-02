@@ -439,3 +439,23 @@ def test_detect_screen_resolution_parses_xdpyinfo(monkeypatch):
 
     monkeypatch.setattr(subprocess, "check_output", _fake_check_output)
     assert portal_app._detect_screen_resolution() == (2560, 1440)
+
+
+def test_build_quad_returns_none_for_short_or_malformed_hand():
+    # A hand list shorter than INDEX_TIP (or a landmark without .x/.y)
+    # used to raise IndexError/AttributeError in the render loop; the
+    # frame is dropped like a non-finite landmark instead.
+    short_hand = [SimpleNamespace(x=0.5, y=0.5) for _ in range(5)]
+    assert (
+        portal_app.build_quad_from_index_fingers(short_hand, _fake_hand(0.6, 0.7), 200, 100)
+        is None
+    )
+
+    malformed_hand = _fake_hand(0.2, 0.3)
+    malformed_hand[portal_app.INDEX_TIP] = SimpleNamespace(y=0.3)  # no .x
+    assert (
+        portal_app.build_quad_from_index_fingers(
+            malformed_hand, _fake_hand(0.6, 0.7), 200, 100
+        )
+        is None
+    )

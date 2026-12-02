@@ -147,3 +147,22 @@ def test_numpy_scalar_distances_fire_like_python_floats():
     assert trigger.update([np.float64(0.080)]) is False  # released
     assert trigger.update([True]) is False  # bool is not a distance
     assert trigger.update([np.float32(0.050)]) is True
+
+
+def test_pinch_distance_returns_nan_for_short_or_malformed_hand():
+    # A hand list shorter than the tip indexes (or a landmark without
+    # .x/.y) used to raise IndexError/AttributeError and kill the
+    # gesture loop; there is no pinch distance to report, so it reads
+    # as NaN, which PinchTrigger already drops like a missing hand.
+    import math
+
+    short_hand = [point(0, 0) for _ in range(5)]
+    assert math.isnan(pinch_distance(short_hand))
+
+    malformed_hand = [point(0, 0) for _ in range(21)]
+    malformed_hand[4] = SimpleNamespace(y=0.2)  # no .x
+    assert math.isnan(pinch_distance(malformed_hand))
+
+    # And NaN readings never fire the trigger.
+    trigger = PinchTrigger(0.055, 0.070)
+    assert trigger.update([pinch_distance(short_hand)]) is False

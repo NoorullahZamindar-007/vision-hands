@@ -218,8 +218,15 @@ def build_quad_from_index_fingers(hand_a, hand_b, w, h):
     a NaN tip would make math.floor raise in the render and poison the
     quad smoother, so the frame is dropped instead of rendered.
     """
-    tip_a = landmark_px(hand_a[INDEX_TIP], w, h)
-    tip_b = landmark_px(hand_b[INDEX_TIP], w, h)
+    # A hand list shorter than INDEX_TIP (or a landmark without .x/.y,
+    # or a non-numeric coordinate) used to raise IndexError/AttributeError
+    # here and kill the render loop; drop the frame like a non-finite
+    # landmark instead.
+    try:
+        tip_a = landmark_px(hand_a[INDEX_TIP], w, h)
+        tip_b = landmark_px(hand_b[INDEX_TIP], w, h)
+    except (IndexError, AttributeError, TypeError, ValueError):
+        return None
 
     if not np.isfinite(tip_a).all() or not np.isfinite(tip_b).all():
         return None

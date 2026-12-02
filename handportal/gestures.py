@@ -11,7 +11,15 @@ def normalized_distance(a, b):
 
 
 def pinch_distance(hand, thumb_tip=4, index_tip=8):
-    return normalized_distance(hand[thumb_tip], hand[index_tip])
+    # A hand list shorter than the tip indexes (or a landmark without
+    # .x/.y) used to raise IndexError/AttributeError and kill the
+    # gesture loop; there is no pinch distance to report, so return
+    # NaN — PinchTrigger already drops non-finite readings, so the
+    # frame is skipped like a missing hand.
+    try:
+        return normalized_distance(hand[thumb_tip], hand[index_tip])
+    except (IndexError, AttributeError, TypeError):
+        return float("nan")
 
 
 @dataclass
