@@ -1,7 +1,8 @@
 """Tests for portal_app.main() startup/exit paths, without a webcam.
 
-Only the camera-drop exit is covered here: the rest of main() is the
-live loop, which the render tests cover function by function.
+The live loop itself is covered function by function by the render
+tests; this file covers the startup and exit paths: the model
+download, the camera, hand detection, and the display window.
 """
 
 from pathlib import Path
@@ -142,3 +143,18 @@ def test_no_display_window_exits_nonzero(monkeypatch, capsys):
 
     assert portal_app.main(["--windowed"]) == 1
     assert "Could not open a display window" in capsys.readouterr().out
+
+
+def test_model_download_failure_exits_nonzero(monkeypatch, capsys):
+    # A model download/checksum failure at startup is the one
+    # startup failure main() handles (print + return 1) that had no
+    # regression test, while the camera, detection and display
+    # failures above all do — a future refactor could silently turn
+    # it back into a bare traceback at launch.
+    def _failing_download():
+        raise RuntimeError("Could not download the hand model.")
+
+    monkeypatch.setattr(portal_app, "ensure_model_downloaded", _failing_download)
+
+    assert portal_app.main(["--windowed"]) == 1
+    assert "Startup error" in capsys.readouterr().out
