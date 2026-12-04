@@ -196,6 +196,17 @@ def test_malformed_download_url_reports_a_clear_error(monkeypatch, tmp_path):
         ensure_model(tmp_path / "model.task", url="notaurl", expected_sha256="0" * 64)
 
 
+def test_missing_download_url_reports_a_clear_error(tmp_path):
+    # A None (or empty/non-string) URL used to die inside urlopen with a
+    # bare AttributeError ("'NoneType' object has no attribute
+    # 'timeout'") instead of the friendly "Could not download" error
+    # a malformed URL gets; fail the same way, without retrying a value
+    # that cannot work.
+    for bad_url in (None, "", "   ", 123):
+        with pytest.raises(RuntimeError, match="Could not download the hand model"):
+            ensure_model(tmp_path / "model.task", url=bad_url, expected_sha256="0" * 64)
+
+
 def test_oversized_model_download_is_refused(monkeypatch, tmp_path):
     # The download loop used to read until EOF with no total limit, so
     # a misbehaving server could stream gigabytes to disk until it

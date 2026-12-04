@@ -54,6 +54,15 @@ def ensure_model(path, url=MODEL_URL, expected_sha256=MODEL_SHA256):
             f"Could not create the model directory {target.parent}. "
             f"Check permissions or place the model at {target}."
         ) from exc
+    # A None/non-string URL (a caller passing url=None, or a config
+    # value that never loaded) used to die inside urlopen with a bare
+    # AttributeError ("'NoneType' object has no attribute 'timeout'")
+    # instead of the friendly download error below; fail that way
+    # without retrying a value that cannot work.
+    if not isinstance(url, str) or not url.strip():
+        raise RuntimeError(
+            f"Could not download the hand model. Check your connection or place it at {target}."
+        )
     temporary = None
     try:
         for attempt in (1, 2):
