@@ -637,9 +637,20 @@ def blend_panel(frame, panel, x, y, alpha=1.0):
     y1 = min(int(y) + ph, frame.shape[0])
     if x1 <= x0 or y1 <= y0:
         return
-    a = panel[y0 - int(y):y1 - int(y), x0 - int(x):x1 - int(x), 3:4].astype(np.float32) / 255.0
+    # Panels are RGBA, but a plain RGB panel (no alpha channel) is a
+    # natural caller mistake: slicing a [:, :, 3:4] alpha plane out of
+    # it used to crash the broadcast below with a bare ValueError, so
+    # treat it as fully opaque. Anything else is not a panel at all.
+    if panel.ndim != 3 or panel.shape[2] not in (3, 4):
+        raise ValueError("panel must be an RGB or RGBA image.")
+    sy0, sy1 = y0 - int(y), y1 - int(y)
+    sx0, sx1 = x0 - int(x), x1 - int(x)
+    if panel.shape[2] == 4:
+        a = panel[sy0:sy1, sx0:sx1, 3:4].astype(np.float32) / 255.0
+    else:
+        a = np.ones((sy1 - sy0, sx1 - sx0, 1), dtype=np.float32)
     a *= float(alpha)
-    rgb = panel[y0 - int(y):y1 - int(y), x0 - int(x):x1 - int(x), :3].astype(np.float32)
+    rgb = panel[sy0:sy1, sx0:sx1, :3].astype(np.float32)
     region = frame[y0:y1, x0:x1].astype(np.float32)
     frame[y0:y1, x0:x1] = (rgb * a + region * (1.0 - a)).astype(np.uint8)
 

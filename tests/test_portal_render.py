@@ -481,3 +481,33 @@ def test_draw_particles_tolerates_zero_max_life():
     particles = [portal_app.Particle(100.0, 100.0, 0.0, 0.0, 0.0, 0.4)]
 
     portal_app.draw_particles(frame, particles, (0, 255, 0))
+
+
+def test_blend_panel_rgb_panel_is_fully_opaque():
+    # A plain RGB panel (no alpha channel) used to crash the broadcast
+    # below with a bare ValueError; it composites as fully opaque now.
+    panel = np.full((20, 20, 3), 200, dtype=np.uint8)
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+    portal_app.blend_panel(frame, panel, 10, 10, alpha=1.0)
+
+    assert np.all(frame[15, 15] == 200)
+    assert np.all(frame[50, 50] == 100)  # far from the panel, untouched
+
+
+def test_blend_panel_rgb_panel_honours_alpha():
+    # The RGB-as-opaque path must still scale with the alpha argument,
+    # like an RGBA panel with a flat 255 alpha channel does.
+    panel = np.full((20, 20, 3), 200, dtype=np.uint8)
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+    portal_app.blend_panel(frame, panel, 10, 10, alpha=0.5)
+
+    assert np.all(frame[15, 15] == 150)
+
+
+def test_blend_panel_rejects_non_rgb_panel():
+    # A panel that is neither RGB nor RGBA (a grayscale array, for
+    # example) is a caller bug, not a frame to drop: fail with a clear
+    # error instead of an IndexError on the channel slice.
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+    with pytest.raises(ValueError, match="RGB or RGBA"):
+        portal_app.blend_panel(frame, np.zeros((20, 20), dtype=np.uint8), 10, 10)
