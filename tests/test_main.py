@@ -158,3 +158,81 @@ def test_model_download_failure_exits_nonzero(monkeypatch, capsys):
 
     assert portal_app.main(["--windowed"]) == 1
     assert "Startup error" in capsys.readouterr().out
+
+
+class _TwoFrameCapture(_FakeCapture):
+    """A camera that returns two real frames, then stops returning frames."""
+
+    def __init__(self, index=0):
+        super().__init__(index)
+        self.reads = 0
+
+    def read(self):
+        self.reads += 1
+        if self.reads <= 2:
+            return True, np.zeros((720, 1280, 3), dtype=np.uint8)
+        return False, None
+
+
+class _NoHandsLandmarker:
+    """A landmarker that detects successfully but sees no hands."""
+
+    def detect_for_video(self, image, timestamp_ms):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(hand_landmarks=[])
+
+    def close(self):
+        return None
+
+
+def _run_main_with_keys(monkeypatch, keys):
+    # Drive main() through two frames, feeding it the given waitKey
+    # sequence (e.g. [ord("f"), ord("q")]), and return its exit code.
+    for name in ("CAM_INDEX", "FRAME_W", "FRAME_H", "FULLSCREEN",
+                 "DETECT_DOWNSCALE", "VIGNETTE", "MODEL_PATH"):
+        monkeypatch.setattr(portal_app, name, getattr(portal_app, name))
+    monkeypatch.setattr(portal_app, "ensure_model_downloaded",
+                        lambda: Path("fake.task"))
+    monkeypatch.setattr(portal_app, "_detect_screen_resolution",
+                        lambda: (1920, 1080))
+    monkeypatch.setattr(portal_app.cv2, "VideoCapture", _TwoFrameCapture)
+    monkeypatch.setattr(portal_app.cv2, "namedWindow", lambda *args, **kwargs: None)
+    monkeypatch.setattr(portal_app.cv2, "resizeWindow", lambda *args, **kwargs: None)
+    monkeypatch.setattr(portal_app.cv2, "destroyAllWindows", lambda: None)
+    monkeypatch.setattr(portal_app.cv2, "imshow", lambda *args, **kwargs: None)
+    key_iter = iter(keys)
+    monkeypatch.setattr(portal_app.cv2, "waitKey", lambda *args, **kwargs: next(key_iter))
+    monkeypatch.setattr(
+        portal_app.mp_vision.HandLandmarker,
+        "create_from_options",
+        staticmethod(lambda options: _NoHandsLandmarker()),
+    )
+    return portal_app.main(["--windowed"])
+
+
+def test_failed_fullscreen_toggle_stays_windowed(monkeypatch, capsys):
+    # The 'f' handler used to flip the fullscreen flag before calling
+    # setWindowProperty, so a backend that rejects the switch left the
+    # app believing it was fullscreen — and printing "Fullscreen: ON" —
+    # while the window stayed windowed. The flag must only flip once
+    # the window actually changed mode.
+    def _no_fullscreen(*args, **kwargs):
+        raise RuntimeError("fullscreen not supported by this backend")
+
+    monkeypatch.setattr(portal_app.cv2, "setWindowProperty", _no_fullscreen)
+
+    assert _run_main_with_keys(monkeypatch, [ord("f"), ord("q")]) == 0
+    out = capsys.readouterr().out
+    assert "Fullscreen: OFF" in out
+    assert "Fullscreen: ON" not in out
+
+
+def test_successful_fullscreen_toggle_reports_on(monkeypatch, capsys):
+    # The companion to the failure case above: when the switch
+    # succeeds, the flag flips and the printed state says ON.
+    monkeypatch.setattr(portal_app.cv2, "setWindowProperty",
+                        lambda *args, **kwargs: None)
+
+    assert _run_main_with_keys(monkeypatch, [ord("f"), ord("q")]) == 0
+    assert "Fullscreen: ON" in capsys.readouterr().out

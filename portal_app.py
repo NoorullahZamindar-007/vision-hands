@@ -1133,9 +1133,15 @@ def main(argv=None):
             vignette_enabled = not vignette_enabled
             print(f"Vignette: {'ON' if vignette_enabled else 'OFF'}")
         elif key == ord('f'):
-            fullscreen = not fullscreen
+            # Flip the flag only once the window actually changed mode:
+            # the flag used to flip first, so a failed setWindowProperty
+            # (a backend without fullscreen support) left the app
+            # believing it was fullscreen — and printing "Fullscreen: ON"
+            # — while the window stayed windowed. The startup fullscreen
+            # attempt already resets the flag on failure; do the same
+            # here, so the printed state always matches the window.
             try:
-                if fullscreen:
+                if not fullscreen:
                     cv2.setWindowProperty("Hand Portal", cv2.WND_PROP_FULLSCREEN,
                                           cv2.WINDOW_FULLSCREEN)
                     if screen_res:
@@ -1147,6 +1153,8 @@ def main(argv=None):
                     window_target = None
             except Exception:
                 pass
+            else:
+                fullscreen = not fullscreen
             window_check_t = 0.0   # re-measure the window size immediately
             print(f"Fullscreen: {'ON' if fullscreen else 'OFF'}")
 
