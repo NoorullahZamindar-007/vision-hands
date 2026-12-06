@@ -268,6 +268,24 @@ def _pil_rgb(color, a=255):
     return (int(color[2]), int(color[1]), int(color[0]), int(a))
 
 
+def _clamped_number(value, default, lo, hi):
+    """Coerce a render parameter to a float in [lo, hi], or its default.
+
+    The render functions already clamp out-of-range numbers; a
+    non-numeric value (a stray string from a caller passing raw config,
+    for example) used to escape max()/float() as a bare TypeError or
+    ValueError and kill the render loop, so fall back to the default
+    the caller would have used instead. NaN is not a number either.
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if number != number:
+        return default
+    return max(lo, min(hi, number))
+
+
 # ----------------------------------------------------------------------
 # Portal rendering
 # ----------------------------------------------------------------------
@@ -322,15 +340,17 @@ def render_portal_into_quad(frame, effect_fn, quad_pts,
     """
     # A negative alpha wrapped uint8 (alpha=-0.5 rendered the portal
     # half-visible instead of hidden); saturate to 0..1 like the other
-    # render parameters. Values above 1 already behaved as opaque
+    # render parameters, and fall back to fully visible for a
+    # non-numeric value instead of crashing on max() (see
+    # _clamped_number). Values above 1 already behaved as opaque
     # because the scaling below is skipped for alpha >= 1.
-    alpha = max(0.0, min(1.0, alpha))
+    alpha = _clamped_number(alpha, 1.0, 0.0, 1.0)
     # Same for the crossfade weight: addWeighted saturates instead of
     # erroring, so blend=1.5 overshot the new effect to white and
     # blend=-0.5 undershot the old one to black. It is 0..1 in the
     # main loop, but the parameter is public, so clamp it here like
     # alpha rather than trusting every caller.
-    blend = max(0.0, min(1.0, float(blend)))
+    blend = _clamped_number(blend, 1.0, 0.0, 1.0)
     quad_pts = _as_quad(quad_pts)
     if quad_pts is None:
         return
@@ -378,8 +398,10 @@ def draw_portal_glow(frame, quad_pts, color, intensity):
     `intensity` 0..1 scales the bloom.
     """
     # An intensity above 1 wrapped uint8 (1.004 -> 256 -> 0 made the
-    # glow vanish, 1.5 came back dimmer than full); saturate to 0..1.
-    intensity = max(0.0, min(1.0, intensity))
+    # glow vanish, 1.5 came back dimmer than full); saturate to 0..1,
+    # and fall back to full intensity for a non-numeric value instead
+    # of crashing on max() (see _clamped_number).
+    intensity = _clamped_number(intensity, 1.0, 0.0, 1.0)
     quad_pts = _as_quad(quad_pts)
     if quad_pts is None:
         return
@@ -426,6 +448,10 @@ def draw_corner_accents(frame, quad_pts, color, t, alpha=1.0, length=16):
     oriented toward the box center, with a gentle per-corner shimmer.
     `alpha` fades them with the portal.
     """
+    # Like the other render parameters, saturate to 0..1 and fall back
+    # to fully opaque for a non-numeric value instead of crashing in
+    # the bracket-length math below (see _clamped_number).
+    alpha = _clamped_number(alpha, 1.0, 0.0, 1.0)
     quad_pts = _as_quad(quad_pts)
     if quad_pts is None:
         return
@@ -520,15 +546,17 @@ def make_vignette_layer(w, h, strength=0.30, inner=0.45):
     """Pre-computed radial vignette as a uint8 BGR layer (0 = black)."""
     # A strength above 1 drives the layer below zero, which wraps uint8
     # (the corners came back mid-grey instead of black); saturate to
-    # 0..1 like the other render parameters.
-    strength = max(0.0, min(1.0, strength))
+    # 0..1 like the other render parameters, and fall back to the
+    # defaults for a non-numeric value instead of crashing on max()/
+    # float() (see _clamped_number).
+    strength = _clamped_number(strength, 0.30, 0.0, 1.0)
     # `inner` is the normalized radius where the darkening starts and
     # the falloff runs to a fixed outer radius of 1.6: a negative inner
     # darkened even the centre, and inner >= 1.6 divided by zero (no
     # vignette at all, plus a RuntimeWarning) or, past 1.6, darkened
     # the whole frame uniformly. Clamp it to the range where the
     # falloff is well-defined.
-    inner = max(0.0, min(1.5, float(inner)))
+    inner = _clamped_number(inner, 0.45, 0.0, 1.5)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     nx = (xx / max(w - 1, 1)) * 2.0 - 1.0
     ny = (yy / max(h - 1, 1)) * 2.0 - 1.0
@@ -626,8 +654,10 @@ def blend_panel(frame, panel, x, y, alpha=1.0):
     """Alpha-composite a small RGBA numpy panel onto the BGR frame.
     `alpha` (0..1) scales the panel's opacity (used to fade the hint out)."""
     # An alpha above 1 wrapped uint8 arithmetic (alpha=2.0 turned a
-    # 200-grey panel into 44) instead of saturating; clamp it first.
-    alpha = max(0.0, min(1.0, float(alpha)))
+    # 200-grey panel into 44) instead of saturating; clamp it first,
+    # and fall back to fully opaque for a non-numeric value instead of
+    # crashing on float() (see _clamped_number).
+    alpha = _clamped_number(alpha, 1.0, 0.0, 1.0)
     if panel is None or alpha <= 0.0:
         return
     ph, pw = panel.shape[:2]

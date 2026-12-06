@@ -511,3 +511,53 @@ def test_blend_panel_rejects_non_rgb_panel():
     frame = np.full((100, 100, 3), 100, dtype=np.uint8)
     with pytest.raises(ValueError, match="RGB or RGBA"):
         portal_app.blend_panel(frame, np.zeros((20, 20), dtype=np.uint8), 10, 10)
+
+
+def test_render_params_fall_back_to_defaults_for_non_numeric_values():
+    # A non-numeric alpha/blend/intensity/strength/inner used to escape
+    # max()/float() as a bare TypeError or ValueError and kill the render
+    # loop; each now falls back to its default (fully visible / new
+    # effect / default vignette) and renders exactly like that default.
+    frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+    portal_app.render_portal_into_quad(
+        frame, _solid(200), _quad(), prev_effect_fn=_solid(50),
+        alpha="x", blend="y",
+    )
+    expected = np.full((200, 200, 3), 100, dtype=np.uint8)
+    portal_app.render_portal_into_quad(
+        expected, _solid(200), _quad(), prev_effect_fn=_solid(50),
+        alpha=1.0, blend=1.0,
+    )
+    assert np.array_equal(frame, expected)
+
+    # NaN is not a number either: it must fall back the same way, not
+    # poison the composite (NaN used to flow into the uint8 math).
+    frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+    portal_app.render_portal_into_quad(
+        frame, _solid(200), _quad(), alpha=float("nan"), blend=float("nan")
+    )
+    assert np.array_equal(frame, expected)
+
+    frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+    portal_app.draw_portal_glow(frame, _quad(), (255, 170, 64), "x")
+    expected = np.full((200, 200, 3), 100, dtype=np.uint8)
+    portal_app.draw_portal_glow(expected, _quad(), (255, 170, 64), 1.0)
+    assert np.array_equal(frame, expected)
+
+    frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+    portal_app.draw_corner_accents(frame, _quad(), (255, 170, 64), 0.0, alpha="x")
+    expected = np.full((200, 200, 3), 100, dtype=np.uint8)
+    portal_app.draw_corner_accents(expected, _quad(), (255, 170, 64), 0.0, alpha=1.0)
+    assert np.array_equal(frame, expected)
+
+    panel = np.full((20, 20, 4), 200, dtype=np.uint8)
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+    portal_app.blend_panel(frame, panel, 10, 10, alpha="x")
+    expected = np.full((100, 100, 3), 100, dtype=np.uint8)
+    portal_app.blend_panel(expected, panel, 10, 10, alpha=1.0)
+    assert np.array_equal(frame, expected)
+
+    assert np.array_equal(
+        portal_app.make_vignette_layer(64, 48, strength="x", inner="y"),
+        portal_app.make_vignette_layer(64, 48, strength=0.30, inner=0.45),
+    )
