@@ -87,3 +87,15 @@ def test_vignette_inner_radius_is_clamped():
     negative = portal_app.make_vignette_layer(64, 48, inner=-1.0)
     assert np.array_equal(negative, zero)
     assert np.all(zero[24, 32] >= 254)  # centre (nearly) untouched
+
+
+def test_quad_smoother_rejects_out_of_range_alpha():
+    # An alpha of 0 froze the quad at its first value forever, an
+    # alpha above 1 overshot the target (a negative one moved it away
+    # from it), and a non-number crashed the update with a bare
+    # UFuncTypeError; the smoother is only meaningful for 0 < alpha
+    # <= 1, so construction rejects anything else.
+    for bad in (0, -0.5, 1.5, float("nan"), "x", None):
+        with pytest.raises(ValueError, match="alpha"):
+            portal_app.QuadSmoother(alpha=bad)
+    assert portal_app.QuadSmoother(alpha=1.0).alpha == 1.0

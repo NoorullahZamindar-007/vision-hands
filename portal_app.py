@@ -171,6 +171,18 @@ class QuadSmoother:
     Handles hand-count changes gracefully by resetting state.
     """
     def __init__(self, alpha=0.35):
+        # The smoother is only meaningful for 0 < alpha <= 1: an alpha
+        # of 0 froze the quad at its first value forever, an alpha
+        # above 1 overshot the target (a negative one moved it away
+        # from it), and a non-number crashed the update with a bare
+        # UFuncTypeError. Reject anything else at construction instead
+        # of silently mis-smoothing.
+        try:
+            alpha = float(alpha)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("QuadSmoother alpha must be a number in (0, 1].") from exc
+        if not 0 < alpha <= 1:
+            raise ValueError("QuadSmoother alpha must be a number in (0, 1].")
         self.alpha = alpha
         self.smoothed = None
 
