@@ -460,6 +460,15 @@ def test_build_quad_returns_none_for_short_or_malformed_hand():
         is None
     )
 
+    # A dict-style hand without int keys raises KeyError on hand[8]
+    # instead of IndexError — drop the frame like the others.
+    assert (
+        portal_app.build_quad_from_index_fingers(
+            {}, _fake_hand(0.6, 0.7), 200, 100
+        )
+        is None
+    )
+
 
 def test_update_particles_ignores_negative_dt():
     # A negative dt used to grow particle life and accelerate them

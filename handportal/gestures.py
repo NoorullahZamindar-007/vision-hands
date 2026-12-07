@@ -15,10 +15,11 @@ def pinch_distance(hand, thumb_tip=4, index_tip=8):
     # .x/.y) used to raise IndexError/AttributeError and kill the
     # gesture loop; there is no pinch distance to report, so return
     # NaN — PinchTrigger already drops non-finite readings, so the
-    # frame is skipped like a missing hand.
+    # frame is skipped like a missing hand. A dict-style hand without
+    # int keys raises KeyError the same way, so it is dropped too.
     try:
         return normalized_distance(hand[thumb_tip], hand[index_tip])
-    except (IndexError, AttributeError, TypeError):
+    except (IndexError, AttributeError, TypeError, KeyError):
         return float("nan")
 
 
@@ -31,8 +32,17 @@ class PinchTrigger:
     armed: bool = True
 
     def __post_init__(self):
+        # A non-numeric threshold used to raise a bare TypeError from
+        # the comparison below ("'<' not supported between instances
+        # of 'int' and 'str'") — the same hole QuadSmoother already
+        # closes for its alpha, so coerce here and reject the same way.
+        try:
+            self.enter_threshold = float(self.enter_threshold)
+            self.release_threshold = float(self.release_threshold)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("pinch thresholds must be numbers satisfying 0 < enter < release") from exc
         if not 0 < self.enter_threshold < self.release_threshold:
-            raise ValueError("pinch thresholds must satisfy 0 < enter < release")
+            raise ValueError("pinch thresholds must be numbers satisfying 0 < enter < release")
         self._initial_enter = self.enter_threshold
         self._initial_release = self.release_threshold
         # Fixed at construction: adjust() used to recompute the width from
@@ -75,6 +85,12 @@ class PinchTrigger:
         return False
 
     def adjust(self, delta):
+        # A non-numeric delta used to raise a bare TypeError from the
+        # addition below — same class as the threshold hole above.
+        try:
+            delta = float(delta)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("pinch adjust delta must be a number.") from exc
         self.enter_threshold = min(0.20, max(0.005, self.enter_threshold + delta))
         self.release_threshold = min(0.22, self.enter_threshold + self._width)
 

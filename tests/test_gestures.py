@@ -33,6 +33,26 @@ def test_trigger_validates_thresholds():
         PinchTrigger(0.08, 0.07)
 
 
+def test_trigger_rejects_non_numeric_thresholds():
+    # A non-numeric threshold used to raise a bare TypeError from the
+    # comparison in __post_init__ — the same hole QuadSmoother already
+    # closes for its alpha.
+    for bad in (("a", "b"), (None, 0.07), (0.055, "x")):
+        with pytest.raises(ValueError):
+            PinchTrigger(*bad)
+
+
+def test_adjust_rejects_non_numeric_delta():
+    trigger = PinchTrigger(0.055, 0.070)
+
+    # A non-numeric delta used to raise a bare TypeError from the
+    # addition in adjust().
+    with pytest.raises(ValueError):
+        trigger.adjust("x")
+
+    assert trigger.enter_threshold == pytest.approx(0.055)
+
+
 def test_adjust_keeps_hysteresis_width():
     trigger = PinchTrigger(0.055, 0.070)
     trigger.adjust(0.005)
@@ -162,6 +182,11 @@ def test_pinch_distance_returns_nan_for_short_or_malformed_hand():
     malformed_hand = [point(0, 0) for _ in range(21)]
     malformed_hand[4] = SimpleNamespace(y=0.2)  # no .x
     assert math.isnan(pinch_distance(malformed_hand))
+
+    # A dict-style hand without int keys raises KeyError on hand[4]
+    # instead of IndexError — drop it as NaN like the others.
+    assert math.isnan(pinch_distance({}))
+    assert math.isnan(pinch_distance({"thumb": point(0, 0)}))
 
     # And NaN readings never fire the trigger.
     trigger = PinchTrigger(0.055, 0.070)

@@ -233,11 +233,12 @@ def build_quad_from_index_fingers(hand_a, hand_b, w, h):
     # A hand list shorter than INDEX_TIP (or a landmark without .x/.y,
     # or a non-numeric coordinate) used to raise IndexError/AttributeError
     # here and kill the render loop; drop the frame like a non-finite
-    # landmark instead.
+    # landmark instead. A dict-style hand without int keys raises
+    # KeyError the same way, so it is dropped too.
     try:
         tip_a = landmark_px(hand_a[INDEX_TIP], w, h)
         tip_b = landmark_px(hand_b[INDEX_TIP], w, h)
-    except (IndexError, AttributeError, TypeError, ValueError):
+    except (IndexError, AttributeError, TypeError, ValueError, KeyError):
         return None
 
     if not np.isfinite(tip_a).all() or not np.isfinite(tip_b).all():
