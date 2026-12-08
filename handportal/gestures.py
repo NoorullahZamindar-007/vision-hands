@@ -54,7 +54,11 @@ class PinchTrigger:
         # A single reading (or None for "no hand") is a natural call:
         # without this the generator below raises TypeError on a
         # non-iterable instead of treating it as one reading (or none).
-        if distances is None:
+        # A bool is the same: the single-value branch below excludes
+        # bools, so True used to fall through to the generator and
+        # raise TypeError ("'bool' object is not iterable"), killing
+        # the gesture loop. Treat it as no reading, like None.
+        if distances is None or isinstance(distances, bool):
             distances = []
         # numbers.Real covers numpy scalars too: a single np.float32
         # reading used to fall through to the generator below and raise
@@ -91,6 +95,12 @@ class PinchTrigger:
             delta = float(delta)
         except (TypeError, ValueError) as exc:
             raise ValueError("pinch adjust delta must be a number.") from exc
+        # A non-finite delta passes float() but collapses the
+        # thresholds: max(0.005, nan) is 0.005 (NaN comparisons are
+        # False), so adjust(nan) silently made the pinch hyper-sensitive
+        # instead of erroring like construction does.
+        if not math.isfinite(delta):
+            raise ValueError("pinch adjust delta must be a finite number.")
         self.enter_threshold = min(0.20, max(0.005, self.enter_threshold + delta))
         self.release_threshold = min(0.22, self.enter_threshold + self._width)
 

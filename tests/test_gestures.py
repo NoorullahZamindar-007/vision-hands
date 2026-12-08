@@ -53,6 +53,20 @@ def test_adjust_rejects_non_numeric_delta():
     assert trigger.enter_threshold == pytest.approx(0.055)
 
 
+def test_adjust_rejects_non_finite_delta():
+    trigger = PinchTrigger(0.055, 0.070)
+
+    # float("nan") passes float() but collapses the thresholds:
+    # max(0.005, nan) is 0.005, so the pinch became hyper-sensitive
+    # with no error. Same for inf.
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="finite"):
+            trigger.adjust(bad)
+
+    assert trigger.enter_threshold == pytest.approx(0.055)
+    assert trigger.release_threshold == pytest.approx(0.070)
+
+
 def test_adjust_keeps_hysteresis_width():
     trigger = PinchTrigger(0.055, 0.070)
     trigger.adjust(0.005)
@@ -146,6 +160,18 @@ def test_scalar_and_none_distances_do_not_break_trigger():
     assert trigger.update(0.050) is True
     assert trigger.update(float("nan")) is False  # non-finite scalar: no pinch
     assert trigger.update("0.04") is False  # non-numeric scalar: no pinch
+
+
+def test_bool_distances_do_not_break_trigger():
+    # The single-value branch excludes bools, so True used to fall
+    # through to the generator and raise TypeError ("'bool' object is
+    # not iterable"), killing the gesture loop. A bool is no reading,
+    # like None.
+    trigger = PinchTrigger(0.055, 0.070)
+    assert trigger.update(True) is False
+    assert trigger.update(False) is False
+    assert trigger.armed is True
+    assert trigger.update(0.050) is True
 
 
 def test_numpy_scalar_distances_fire_like_python_floats():
