@@ -341,6 +341,16 @@ def test_blend_panel_alpha_above_one_is_fully_opaque():
     assert np.all(frame[15, 15] == 200)
 
 
+def test_blend_panel_rejects_non_array_panel():
+    # A plain list panel is a natural caller mistake: the shape unpack
+    # used to run before the panel-shape guard, so it crashed on
+    # .shape with a bare AttributeError instead of the clear ValueError.
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+
+    with pytest.raises(ValueError, match="panel must be an RGB or RGBA image"):
+        portal_app.blend_panel(frame, [[1, 2, 3]], 0, 0)
+
+
 def _opaque_panel(value=200):
     panel = np.zeros((20, 20, 4), dtype=np.uint8)
     panel[:, :, :3] = value

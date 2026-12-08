@@ -673,6 +673,17 @@ def blend_panel(frame, panel, x, y, alpha=1.0):
     alpha = _clamped_number(alpha, 1.0, 0.0, 1.0)
     if panel is None or alpha <= 0.0:
         return
+    # Validate before unpacking the shape: a non-array panel (a plain
+    # list is a natural caller mistake) used to crash on .shape with a
+    # bare AttributeError instead of reaching the clear ValueError
+    # below. Coerce first so the guard works on any input.
+    panel = np.asarray(panel)
+    # Panels are RGBA, but a plain RGB panel (no alpha channel) is a
+    # natural caller mistake: slicing a [:, :, 3:4] alpha plane out of
+    # it used to crash the broadcast below with a bare ValueError, so
+    # treat it as fully opaque. Anything else is not a panel at all.
+    if panel.ndim != 3 or panel.shape[2] not in (3, 4):
+        raise ValueError("panel must be an RGB or RGBA image.")
     ph, pw = panel.shape[:2]
     x0 = max(int(x), 0)
     y0 = max(int(y), 0)
@@ -680,12 +691,6 @@ def blend_panel(frame, panel, x, y, alpha=1.0):
     y1 = min(int(y) + ph, frame.shape[0])
     if x1 <= x0 or y1 <= y0:
         return
-    # Panels are RGBA, but a plain RGB panel (no alpha channel) is a
-    # natural caller mistake: slicing a [:, :, 3:4] alpha plane out of
-    # it used to crash the broadcast below with a bare ValueError, so
-    # treat it as fully opaque. Anything else is not a panel at all.
-    if panel.ndim != 3 or panel.shape[2] not in (3, 4):
-        raise ValueError("panel must be an RGB or RGBA image.")
     sy0, sy1 = y0 - int(y), y1 - int(y)
     sx0, sx1 = x0 - int(x), x1 - int(x)
     if panel.shape[2] == 4:
