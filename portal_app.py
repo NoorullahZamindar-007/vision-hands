@@ -278,6 +278,11 @@ def _lerp_color(c1, c2, t):
 
 def _pil_rgb(color, a=255):
     """BGR -> PIL RGBA fill tuple."""
+    # A channel above 255 used to reach Pillow as-is and raise
+    # ValueError from the draw call, killing the render loop; saturate
+    # each channel first (see _clamped_color) so an over-bright accent
+    # renders at full strength instead of crashing.
+    color = _clamped_color(color)
     return (int(color[2]), int(color[1]), int(color[0]), int(a))
 
 
@@ -297,6 +302,27 @@ def _clamped_number(value, default, lo, hi):
     if number != number:
         return default
     return max(lo, min(hi, number))
+
+
+def _clamped_color(color, default=ACCENT):
+    """Coerce a BGR color to three ints in 0..255, or the default.
+
+    A channel above 255 wrapped uint8 on the np.array(..., dtype=
+    np.uint8) conversion in draw_portal_glow (300 became 44, -5 became
+    251), so an over-bright glow color silently rendered as the wrong
+    color — and NumPy warns that out-of-bound conversion will raise in
+    a future version. Saturate each channel like the other render
+    parameters, and fall back to the default for a value that is not a
+    color at all instead of crashing on float()/int() (see
+    _clamped_number).
+    """
+    try:
+        channels = tuple(int(round(float(c))) for c in color)
+    except (TypeError, ValueError):
+        return default
+    if len(channels) != 3:
+        return default
+    return tuple(max(0, min(255, c)) for c in channels)
 
 
 # ----------------------------------------------------------------------
@@ -445,7 +471,12 @@ def draw_portal_glow(frame, quad_pts, color, intensity):
     core = cv2.resize(core_s, (rw, rh), interpolation=cv2.INTER_LINEAR)
 
     # tint in uint8 arithmetic (avoids float64 promotion) and additively blend
-    col = np.array(color, dtype=np.uint8)
+    # A channel above 255 wrapped uint8 here (300 became 44), so an
+    # over-bright glow color silently rendered as the wrong color;
+    # saturate each channel like intensity above, and fall back to the
+    # accent for a value that is not a color at all instead of crashing
+    # on the conversion (see _clamped_color).
+    col = np.array(_clamped_color(color), dtype=np.uint8)
     rim3 = cv2.multiply(cv2.merge([rim, rim, rim]), col, scale=1.0 / 255.0)
     core3 = cv2.multiply(cv2.merge([core, core, core]), col, scale=1.0 / 255.0)
     glow = cv2.addWeighted(rim3, 0.55, core3, 1.0, 0)

@@ -329,6 +329,32 @@ def test_portal_glow_negative_intensity_matches_zero():
     assert np.array_equal(negative, zero)
 
 
+def test_portal_glow_color_channels_saturate():
+    # A channel above 255 wrapped uint8 on the np.array(color,
+    # dtype=np.uint8) conversion (300 became 44, -5 became 251), so an
+    # over-bright glow color silently rendered as the wrong color; it
+    # must saturate per channel like intensity does.
+    clamped = np.full((200, 200, 3), 100, dtype=np.uint8)
+    portal_app.draw_portal_glow(clamped, _quad(), (255, 0, 255), intensity=1.0)
+    over = np.full((200, 200, 3), 100, dtype=np.uint8)
+    portal_app.draw_portal_glow(over, _quad(), (300, -5, 999), intensity=1.0)
+
+    assert np.array_equal(over, clamped)
+    assert np.any(over != 100)  # the saturated glow still draws
+
+
+def test_portal_glow_non_color_falls_back_to_accent():
+    # A value that is not a color at all must render with the default
+    # accent instead of crashing on the uint8 conversion.
+    for bad in ("not-a-color", None, (1, 2)):
+        accent = np.full((200, 200, 3), 100, dtype=np.uint8)
+        portal_app.draw_portal_glow(accent, _quad(), portal_app.ACCENT, intensity=1.0)
+        fallback = np.full((200, 200, 3), 100, dtype=np.uint8)
+        portal_app.draw_portal_glow(fallback, _quad(), bad, intensity=1.0)
+
+        assert np.array_equal(fallback, accent)
+
+
 def test_blend_panel_alpha_above_one_is_fully_opaque():
     # An alpha above 1 wrapped uint8 arithmetic (alpha=2.0 turned a
     # 200-grey panel into 44) instead of saturating at full opacity.
@@ -394,6 +420,19 @@ def test_hud_panels_return_rgba_arrays():
     hint = portal_app.build_hint_panel()
     assert hint.shape[0] == 28 and hint.shape[2] == 4 and hint.dtype == np.uint8
     assert np.any(hint[:, :, 3] > 0)
+
+
+def test_effect_panel_accent_channels_saturate():
+    # The same over-range color reached the HUD through _pil_rgb: an
+    # accent above 255 raised ValueError from Pillow instead of
+    # rendering at full strength, killing the render loop.
+    if not portal_app.PIL_AVAILABLE:
+        pytest.skip("PIL is unavailable")
+
+    clamped = portal_app.build_effect_panel(0, "Thermal", None, 1.0, (255, 0, 255))
+    over = portal_app.build_effect_panel(0, "Thermal", None, 1.0, (300, -5, 999))
+
+    assert np.array_equal(over, clamped)
 
 
 def test_hud_fallback_draws_without_pil():
