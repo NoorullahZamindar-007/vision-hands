@@ -283,7 +283,13 @@ def _pil_rgb(color, a=255):
     # each channel first (see _clamped_color) so an over-bright accent
     # renders at full strength instead of crashing.
     color = _clamped_color(color)
-    return (int(color[2]), int(color[1]), int(color[0]), int(a))
+    # The alpha had the same hole the channels did: an out-of-range
+    # value (300, or -5 from an over-run animation) reached Pillow as
+    # an invalid RGBA tuple, and a non-numeric alpha crashed int()
+    # with a bare TypeError. Saturate it like the other render
+    # parameters, falling back to fully opaque for a non-numeric value.
+    a = int(_clamped_number(a, 255, 0, 255))
+    return (int(color[2]), int(color[1]), int(color[0]), a)
 
 
 def _clamped_number(value, default, lo, hi):

@@ -435,6 +435,18 @@ def test_effect_panel_accent_channels_saturate():
     assert np.array_equal(over, clamped)
 
 
+def test_pil_rgb_alpha_saturates():
+    # The channels were already saturated by _clamped_color, but the
+    # alpha reached Pillow as-is: 300 (or -5 from an over-run
+    # animation) is an invalid RGBA tuple, and a non-numeric alpha
+    # crashed int() with a bare TypeError.
+    assert portal_app._pil_rgb((255, 170, 64), 300)[3] == 255
+    assert portal_app._pil_rgb((255, 170, 64), -5)[3] == 0
+    assert portal_app._pil_rgb((255, 170, 64), None)[3] == 255
+    assert portal_app._pil_rgb((255, 170, 64), "128")[3] == 128
+    assert portal_app._pil_rgb((255, 170, 64))[3] == 255
+
+
 def test_hud_fallback_draws_without_pil():
     # The OpenCV fallback HUD is only used when PIL is missing; it must
     # still draw the effect name and FPS instead of crashing.
