@@ -34,6 +34,15 @@ def test_model_path_that_is_a_directory_is_rejected(tmp_path):
         ensure_model(model_dir, expected_sha256="0" * 64)
 
 
+def test_non_path_model_path_reports_a_clear_error():
+    # A None/non-path value used to die inside Path() with a bare
+    # TypeError instead of the friendly RuntimeError every other
+    # startup failure in this module reports.
+    for bad in (None, 123):
+        with pytest.raises(RuntimeError, match="Model path must be a file path"):
+            ensure_model(bad)
+
+
 def test_unreadable_existing_model_reports_a_clear_error(monkeypatch, tmp_path):
     # The checksum read used to sit outside the friendly-error handling,
     # so an unreadable model file escaped as a bare OSError traceback.

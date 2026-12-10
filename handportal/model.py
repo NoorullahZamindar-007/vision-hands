@@ -28,7 +28,14 @@ def file_sha256(path):
 
 def ensure_model(path, url=MODEL_URL, expected_sha256=MODEL_SHA256):
     """Return a verified model path, downloading atomically when absent."""
-    target = Path(path)
+    # A None/non-path value (a caller passing a config value that never
+    # loaded) used to die inside Path() with a bare TypeError instead
+    # of the friendly RuntimeError every other startup failure in this
+    # module reports; fail that way without attempting a download.
+    try:
+        target = Path(path)
+    except TypeError as exc:
+        raise RuntimeError("Model path must be a file path.") from exc
     if target.exists():
         if not target.is_file():
             raise RuntimeError(f"Model path is not a file: {target}.")
