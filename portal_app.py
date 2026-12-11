@@ -197,6 +197,14 @@ class QuadSmoother:
             quad_pts = np.asarray(quad_pts, dtype=np.float32)
         except (TypeError, ValueError):
             return self.smoothed
+        # A value that parses as an array but is not a quad at all (a
+        # scalar, a 2-point list, a 3-D array) used to be stored as the
+        # smoothed quad and returned as if it were one: the shape
+        # comparison below only guarded the EMA step, so the bad value
+        # survived until _as_quad dropped it downstream. Drop it here
+        # like a non-finite frame instead.
+        if quad_pts.shape != (4, 2):
+            return self.smoothed
         # A glitchy landmark (NaN/inf) makes the quad non-finite; the
         # EMA below would store it and stay NaN forever (0.35*x +
         # 0.65*nan == nan), so the portal could never recover. Drop

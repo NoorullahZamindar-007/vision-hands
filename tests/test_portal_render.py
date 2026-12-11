@@ -165,6 +165,24 @@ def test_quad_smoother_drops_unparseable_quad():
     assert np.isfinite(smoother.smoothed).all()
 
 
+def test_quad_smoother_drops_wrong_shaped_quad():
+    # A scalar, a 2-point list or a 3-D array parses as a finite float
+    # array, so it used to be stored as the smoothed quad and returned
+    # as if it were one — the shape check below only guarded the EMA
+    # step. Drop it like a non-finite frame instead, keeping the last
+    # good quad (or None when no good quad exists yet).
+    assert portal_app.QuadSmoother().update(5.0) is None
+
+    smoother = portal_app.QuadSmoother(alpha=0.35)
+    good = np.array([[40, 30], [120, 30], [120, 70], [40, 70]], dtype=np.float32)
+    smoother.update(good)
+
+    assert np.allclose(smoother.update(5.0), good)
+    assert np.allclose(smoother.update([[0, 0], [1, 1]]), good)
+    assert np.allclose(smoother.update(np.zeros((2, 2, 2), dtype=np.float32)), good)
+    assert np.allclose(smoother.smoothed, good)
+
+
 def test_portal_glow_only_brightens():
     frame = np.full((200, 200, 3), 100, dtype=np.uint8)
     before = frame.copy()
