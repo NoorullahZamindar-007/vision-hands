@@ -219,6 +219,7 @@ The test suite covers gesture hysteresis, model integrity checks, effects, geome
 
 - **Camera does not open:** try `handportal --camera 1` (or another device index), and close apps already using the webcam.
 - **Linux window or camera issues:** ensure your user can access `/dev/video*` and that a desktop session is active.
+- **Missing `libEGL.so.1` / `libGL.so.1`:** on a minimal Linux install MediaPipe needs the system OpenGL/EGL runtime libraries — without them the app exits with `Hand detection failed: libEGL.so.1: cannot open shared object file`. Install them (Debian/Ubuntu: `sudo apt install libgl1 libegl1`).
 - **macOS/Windows permission prompt:** allow camera access for your terminal or Python installation.
 - **Model download fails:** check the connection, or manually place the official `hand_landmarker.task` beside `portal_app.py`. Invalid files are rejected by checksum.
 - **Low frame rate:** use `handportal --downscale`, reduce `--width`/`--height`, or disable the vignette.
