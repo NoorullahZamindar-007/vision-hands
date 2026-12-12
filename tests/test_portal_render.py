@@ -649,3 +649,15 @@ def test_render_params_fall_back_to_defaults_for_non_numeric_values():
         portal_app.make_vignette_layer(64, 48, strength="x", inner="y"),
         portal_app.make_vignette_layer(64, 48, strength=0.30, inner=0.45),
     )
+
+
+def test_spawn_particles_never_exceeds_the_cap():
+    # The cap was only checked before the loop, so spawning 10 with
+    # 149 alive left 159 particles — MAX_PARTICLES did not bound the
+    # per-frame draw cost it exists to bound.
+    particles = [
+        portal_app.Particle(0.0, 0.0, 0.0, 0.0, 1.0, 0.3)
+        for _ in range(portal_app.MAX_PARTICLES - 1)
+    ]
+    portal_app.spawn_particles(particles, _quad(), 10)
+    assert len(particles) == portal_app.MAX_PARTICLES

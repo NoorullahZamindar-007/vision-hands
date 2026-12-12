@@ -557,7 +557,11 @@ def spawn_particles(particles, quad_pts, count):
     corners = _as_quad(quad_pts)
     if corners is None:
         return
-    for _ in range(count):
+    # The cap was only checked before the loop, so spawning 10 with
+    # 149 alive left 159 particles — MAX_PARTICLES did not actually
+    # bound the per-frame draw cost it exists to bound. Spawn only
+    # into the remaining slots (a negative count spawns nothing).
+    for _ in range(min(count, MAX_PARTICLES - len(particles))):
         c = corners[random.randrange(4)]
         ang = random.uniform(0, 2 * math.pi)
         spd = random.uniform(16, 70)
