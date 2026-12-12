@@ -99,3 +99,18 @@ def test_quad_smoother_rejects_out_of_range_alpha():
         with pytest.raises(ValueError, match="alpha"):
             portal_app.QuadSmoother(alpha=bad)
     assert portal_app.QuadSmoother(alpha=1.0).alpha == 1.0
+
+
+def test_effects_accept_grayscale_and_bgra_and_return_bgr():
+    # The effects disagreed on non-BGR input: grayscale crashed most
+    # of them inside cv2, BGRA crashed three while the rest silently
+    # returned 3 channels, and pixel_mosaic returned the grayscale
+    # shape unchanged (which then failed compositing into a BGR frame).
+    rng = np.random.default_rng(1)
+    gray = rng.integers(0, 256, size=(80, 120), dtype=np.uint8)
+    bgra = rng.integers(0, 256, size=(80, 120, 4), dtype=np.uint8)
+    for effect in portal_app.EFFECTS:
+        for image in (gray, gray[:, :, None], bgra):
+            result = effect(image)
+            assert result.shape == (80, 120, 3)
+            assert result.dtype == np.uint8
