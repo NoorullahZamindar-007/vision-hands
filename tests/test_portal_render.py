@@ -668,3 +668,18 @@ def test_spawn_particles_never_exceeds_the_cap():
     ]
     portal_app.spawn_particles(particles, _quad(), 10)
     assert len(particles) == portal_app.MAX_PARTICLES
+
+
+def test_blend_panel_saturates_out_of_range_panel_values():
+    # Panel contents were the one place left wrapping uint8: an int16
+    # panel [300, -5, 999] composited as [44, 251, 231], and an alpha
+    # plane of 510 extrapolated instead of reading as fully opaque.
+    panel = np.zeros((20, 20, 4), dtype=np.int16)
+    panel[:, :, 0] = 300
+    panel[:, :, 1] = -5
+    panel[:, :, 2] = 999
+    panel[:, :, 3] = 510
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+    portal_app.blend_panel(frame, panel, 10, 10, alpha=1.0)
+
+    assert list(frame[15, 15]) == [255, 0, 255]

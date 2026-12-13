@@ -736,6 +736,11 @@ def blend_panel(frame, panel, x, y, alpha=1.0):
     # treat it as fully opaque. Anything else is not a panel at all.
     if panel.ndim != 3 or panel.shape[2] not in (3, 4):
         raise ValueError("panel must be an RGB or RGBA image.")
+    # A non-uint8 panel (int16/float/list values above 255 or below 0)
+    # wrapped in the final uint8 cast — 300 became 44 — and an alpha
+    # plane of 510 extrapolated past opaque. Saturate the contents
+    # like the alpha argument and the glow colors already do.
+    panel = np.clip(panel, 0, 255)
     ph, pw = panel.shape[:2]
     x0 = max(int(x), 0)
     y0 = max(int(y), 0)
