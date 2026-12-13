@@ -451,6 +451,13 @@ def test_effect_panel_accent_channels_saturate():
     over = portal_app.build_effect_panel(0, "Thermal", None, 1.0, (300, -5, 999))
 
     assert np.array_equal(over, clamped)
+    # Infinite channels saturated like 999 instead of raising
+    # OverflowError from int(round(inf)) in the render loop.
+    infinite = portal_app.build_effect_panel(
+        0, "Thermal", None, 1.0, (float("inf"), float("-inf"), 999)
+    )
+    assert np.array_equal(infinite, clamped)
+    assert portal_app._clamped_color((float("inf"), float("-inf"), 999)) == (255, 0, 255)
 
 
 def test_pil_rgb_alpha_saturates():

@@ -331,12 +331,15 @@ def _clamped_color(color, default=ACCENT):
     _clamped_number).
     """
     try:
-        channels = tuple(int(round(float(c))) for c in color)
+        values = tuple(float(c) for c in color)
     except (TypeError, ValueError):
         return default
-    if len(channels) != 3:
+    if len(values) != 3 or any(v != v for v in values):
         return default
-    return tuple(max(0, min(255, c)) for c in channels)
+    # Saturate before int(): int(round(inf)) raises OverflowError, so an
+    # infinite channel crashed the render loop instead of clamping to
+    # full strength like 999 does.
+    return tuple(int(round(max(0.0, min(255.0, v)))) for v in values)
 
 
 # ----------------------------------------------------------------------
