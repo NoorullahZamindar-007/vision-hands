@@ -576,6 +576,13 @@ def spawn_particles(particles, quad_pts, count):
     corners = _as_quad(quad_pts)
     if corners is None:
         return
+    # A non-integer count (2.5 from a scaled spawn rate, or a stray
+    # string) used to crash range()/min() and kill the render loop;
+    # truncate a numeric count and spawn nothing for a non-numeric one.
+    try:
+        count = int(count)
+    except (TypeError, ValueError, OverflowError):
+        return
     # The cap was only checked before the loop, so spawning 10 with
     # 149 alive left 159 particles — MAX_PARTICLES did not actually
     # bound the per-frame draw cost it exists to bound. Spawn only
@@ -595,7 +602,15 @@ def update_particles(particles, dt):
     # A negative dt (a caller passing wall-clock time across an
     # adjustment) used to grow particle life and accelerate them
     # (drag > 1); time never runs backwards in the loop, so clamp it
-    # and leave the particles untouched for that step.
+    # and leave the particles untouched for that step. A non-numeric
+    # or non-finite dt crashed max() (or expired every particle at
+    # once for inf), so it leaves them untouched the same way.
+    try:
+        dt = float(dt)
+    except (TypeError, ValueError):
+        dt = 0.0
+    if not math.isfinite(dt):
+        dt = 0.0
     dt = max(0.0, dt)
     drag = math.exp(-1.8 * dt)
     alive = []

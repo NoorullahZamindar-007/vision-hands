@@ -704,3 +704,21 @@ def test_draw_corner_accents_tolerates_bad_time_length_and_color():
     assert np.array_equal(
         render(color=(0, float("inf"), 0), t=0.0), expected
     )
+
+
+def test_particle_spawn_and_update_tolerate_bad_count_and_dt():
+    # A float/string spawn count crashed range()/min(), and a string
+    # dt crashed max() — one bad caller value killed the render loop
+    # even though particles are pure decoration.
+    particles = []
+    portal_app.spawn_particles(particles, _quad(), 2.9)
+    assert len(particles) == 2
+    portal_app.spawn_particles(particles, _quad(), "x")
+    portal_app.spawn_particles(particles, _quad(), float("nan"))
+    assert len(particles) == 2
+
+    particle = portal_app.Particle(10.0, 10.0, 5.0, 0.0, 1.0, 0.3)
+    for bad_dt in ("x", None, float("inf")):
+        alive = portal_app.update_particles([particle], dt=bad_dt)
+        assert alive == [particle]
+        assert (particle.x, particle.life) == (10.0, 1.0)
