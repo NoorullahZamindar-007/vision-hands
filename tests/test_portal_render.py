@@ -683,3 +683,24 @@ def test_blend_panel_saturates_out_of_range_panel_values():
     portal_app.blend_panel(frame, panel, 10, 10, alpha=1.0)
 
     assert list(frame[15, 15]) == [255, 0, 255]
+
+
+def test_draw_corner_accents_tolerates_bad_time_length_and_color():
+    # alpha was clamped, but t/length/color were not: t=nan crashed
+    # int() in the bracket math, a string t/length crashed the
+    # multiplication, and an infinite color channel crashed _dim —
+    # each killing the render loop for one bad frame parameter.
+    def render(**kwargs):
+        frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+        portal_app.draw_corner_accents(frame, _quad(), **kwargs)
+        return frame
+
+    expected = render(color=(0, 255, 0), t=0.0)
+    assert np.array_equal(render(color=(0, 255, 0), t=float("nan")), expected)
+    assert np.array_equal(render(color=(0, 255, 0), t="x"), expected)
+    assert np.array_equal(
+        render(color=(0, 255, 0), t=0.0, length="x"), expected
+    )
+    assert np.array_equal(
+        render(color=(0, float("inf"), 0), t=0.0), expected
+    )

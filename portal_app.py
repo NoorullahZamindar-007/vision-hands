@@ -277,7 +277,12 @@ def build_quad_from_index_fingers(hand_a, hand_b, w, h):
 # ----------------------------------------------------------------------
 def _dim(color, f):
     """Scale a BGR color toward black by factor f (0..1)."""
-    return tuple(max(0, min(255, int(round(c * f)))) for c in color)
+    # An infinite/NaN channel (or factor) used to crash int(round(...))
+    # with OverflowError/ValueError and kill the render loop — the
+    # glow/HUD colors already saturate via _clamped_color, but the
+    # corner accents and particles reach the frame through here.
+    factor = _clamped_number(f, 0.0, 0.0, 1.0)
+    return tuple(int(round(c * factor)) for c in _clamped_color(color))
 
 
 def _lerp_color(c1, c2, t):
@@ -513,6 +518,17 @@ def draw_corner_accents(frame, quad_pts, color, t, alpha=1.0, length=16):
     # to fully opaque for a non-numeric value instead of crashing in
     # the bracket-length math below (see _clamped_number).
     alpha = _clamped_number(alpha, 1.0, 0.0, 1.0)
+    # `t` and `length` had the same hole alpha did: a NaN/non-numeric
+    # time crashed math.sin/int() and a non-numeric length crashed the
+    # bracket math, killing the render loop. Fall back to t=0 and the
+    # default length, and clamp the length like the other parameters.
+    try:
+        t = float(t)
+    except (TypeError, ValueError):
+        t = 0.0
+    if not math.isfinite(t):
+        t = 0.0
+    length = _clamped_number(length, 16, 0.0, 4096.0)
     quad_pts = _as_quad(quad_pts)
     if quad_pts is None:
         return
