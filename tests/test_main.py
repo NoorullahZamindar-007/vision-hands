@@ -236,3 +236,22 @@ def test_successful_fullscreen_toggle_reports_on(monkeypatch, capsys):
 
     assert _run_main_with_keys(monkeypatch, [ord("f"), ord("q")]) == 0
     assert "Fullscreen: ON" in capsys.readouterr().out
+
+
+def test_fps_hud_reports_real_rate_on_slow_frames(monkeypatch):
+    # dt is capped at 0.1s for animation; that cap used to feed the
+    # FPS accumulator too, so at a real 2 FPS the HUD claimed 10.
+    times = iter([0.0, 0.5, 1.0])
+    monkeypatch.setattr(portal_app.time, "perf_counter", lambda: next(times))
+    monkeypatch.setattr(portal_app, "PIL_AVAILABLE", True)
+    # The fake landmarker ignores the image; building a real
+    # MediaPipe Image needs native libs this test does not.
+    monkeypatch.setattr(portal_app.mp, "Image", lambda **kwargs: object())
+    seen = []
+    monkeypatch.setattr(
+        portal_app, "build_fps_pill",
+        lambda fps: seen.append(fps) or None,
+    )
+
+    assert _run_main_with_keys(monkeypatch, [ord("x"), ord("q")]) == 0
+    assert seen[-1] == 2.0

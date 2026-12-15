@@ -1052,7 +1052,11 @@ def main(argv=None):
         h, w = frame.shape[:2]
 
         now = time.perf_counter()
-        dt = min(now - last_time, 0.1)
+        raw_dt = now - last_time
+        # dt is capped for animation stability; the FPS meter below
+        # must use raw_dt, or the cap leaks into it and the HUD never
+        # reports below 10 FPS however slow the machine really is.
+        dt = min(raw_dt, 0.1)
         last_time = now
         t = now - t0
 
@@ -1186,7 +1190,7 @@ def main(argv=None):
             frame = cv2.multiply(frame, vignette_layer, scale=1.0 / 255.0)
 
         # ---- FPS -------------------------------------------------------
-        fps_accum += dt
+        fps_accum += raw_dt
         fps_frames += 1
         if fps_accum >= 0.25:
             fps = fps_frames / fps_accum
