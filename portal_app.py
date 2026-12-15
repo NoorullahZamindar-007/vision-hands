@@ -666,9 +666,15 @@ def make_vignette_layer(w, h, strength=0.30, inner=0.45):
 # ----------------------------------------------------------------------
 # Pinch detection (completely independent of the box-building system)
 # ----------------------------------------------------------------------
-def pinch_distance(hand_landmarks_list):
-    """Returns normalized thumb-index distance for one hand."""
-    return gesture_pinch_distance(hand_landmarks_list, THUMB_TIP, INDEX_TIP)
+def pinch_distance(hand_landmarks_list, w=None, h=None):
+    """Returns normalized thumb-index distance for one hand.
+
+    w/h give the frame aspect so the distance is isotropic (see
+    handportal.gestures.normalized_distance); without them the old
+    per-axis-normalized distance is returned.
+    """
+    aspect = (w / h) if w and h else 1.0
+    return gesture_pinch_distance(hand_landmarks_list, THUMB_TIP, INDEX_TIP, aspect)
 
 
 # ----------------------------------------------------------------------
@@ -1103,14 +1109,14 @@ def main(argv=None):
                 quad_pts = quad_smoother.update(raw_quad)
 
             for hand in (hand_a, hand_b):
-                d = pinch_distance(hand)
+                d = pinch_distance(hand, w, h)
                 pinch_distances.append(d)
 
         elif len(hands_list) == 1:
             # Still check single-hand pinch even if portal isn't formed
             quad_smoother.reset()
             for hand in hands_list:
-                d = pinch_distance(hand)
+                d = pinch_distance(hand, w, h)
                 pinch_distances.append(d)
 
         else:

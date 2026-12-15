@@ -5,12 +5,28 @@ import numbers
 from dataclasses import dataclass
 
 
-def normalized_distance(a, b):
-    """Return the 2D Euclidean distance between landmark-like objects."""
-    return math.hypot(a.x - b.x, a.y - b.y)
+def normalized_distance(a, b, aspect=1.0):
+    """Return the 2D Euclidean distance between landmark-like objects.
+
+    Landmark x is normalized by frame width and y by frame height, so
+    on a 16:9 camera the same physical finger gap measures ~1.78x
+    larger vertically than horizontally and pinch sensitivity
+    depended on hand orientation. Passing aspect=w/h rescales dy
+    into width units, keeping the horizontal calibration (and the
+    existing thresholds) while making the distance isotropic. A
+    non-positive or non-finite aspect falls back to 1.0 (the old
+    behaviour) instead of crashing the gesture loop.
+    """
+    try:
+        aspect = float(aspect)
+    except (TypeError, ValueError):
+        aspect = 1.0
+    if not math.isfinite(aspect) or aspect <= 0:
+        aspect = 1.0
+    return math.hypot(a.x - b.x, (a.y - b.y) / aspect)
 
 
-def pinch_distance(hand, thumb_tip=4, index_tip=8):
+def pinch_distance(hand, thumb_tip=4, index_tip=8, aspect=1.0):
     # A hand list shorter than the tip indexes (or a landmark without
     # .x/.y) used to raise IndexError/AttributeError and kill the
     # gesture loop; there is no pinch distance to report, so return
@@ -18,7 +34,7 @@ def pinch_distance(hand, thumb_tip=4, index_tip=8):
     # frame is skipped like a missing hand. A dict-style hand without
     # int keys raises KeyError the same way, so it is dropped too.
     try:
-        return normalized_distance(hand[thumb_tip], hand[index_tip])
+        return normalized_distance(hand[thumb_tip], hand[index_tip], aspect)
     except (IndexError, AttributeError, TypeError, KeyError):
         return float("nan")
 

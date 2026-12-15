@@ -19,6 +19,23 @@ def test_pinch_distance_uses_thumb_and_index():
     assert pinch_distance(hand) == pytest.approx(0.5)
 
 
+def test_pinch_distance_is_isotropic_with_frame_aspect():
+    # On a 1280x720 frame, fingers 70px apart must measure the same
+    # horizontally and vertically; without the aspect correction the
+    # vertical gap measured ~1.78x larger, so a vertical pinch fired
+    # with far less finger travel than a horizontal one.
+    aspect = 1280 / 720
+    horizontal = normalized_distance(point(0, 0), point(70 / 1280, 0), aspect)
+    vertical = normalized_distance(point(0, 0), point(0, 70 / 720), aspect)
+    assert horizontal == pytest.approx(vertical)
+    assert horizontal == pytest.approx(70 / 1280)
+    # Default aspect keeps the old per-axis behaviour, and a bogus
+    # aspect falls back to it instead of crashing.
+    assert normalized_distance(point(0, 0), point(0.03, 0.04)) == pytest.approx(0.05)
+    assert normalized_distance(point(0, 0), point(0.03, 0.04), aspect=0) == pytest.approx(0.05)
+    assert normalized_distance(point(0, 0), point(0.03, 0.04), aspect=float("nan")) == pytest.approx(0.05)
+
+
 def test_trigger_fires_once_until_full_release():
     trigger = PinchTrigger(0.055, 0.070)
     assert trigger.update([0.05]) is True
