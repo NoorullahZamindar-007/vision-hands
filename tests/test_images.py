@@ -114,3 +114,20 @@ def test_effects_accept_grayscale_and_bgra_and_return_bgr():
             result = effect(image)
             assert result.shape == (80, 120, 3)
             assert result.dtype == np.uint8
+
+
+def test_effects_saturate_non_finite_float_pixels():
+    # clip() leaves NaN untouched and the uint8 cast of NaN is
+    # undefined (and warns on every call); a float frame with
+    # NaN/inf pixels must saturate like out-of-range values instead.
+    import warnings
+
+    image = np.full((16, 16, 3), np.nan, dtype=np.float64)
+    image[0, 0] = np.inf
+    image[0, 1] = -np.inf
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for effect in portal_app.EFFECTS:
+            result = effect(image.copy())
+            assert result.shape == image.shape
+            assert result.dtype == np.uint8

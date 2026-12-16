@@ -22,7 +22,12 @@ def _as_bgr(image):
     if image.size == 0:
         raise ValueError("effect image must not be empty.")
     if image.dtype != np.uint8:
-        image = np.clip(image, 0, 255).astype(np.uint8)
+        # clip() leaves NaN untouched, and casting NaN to uint8 is
+        # undefined (plus a RuntimeWarning per call in the render
+        # loop); saturate non-finite pixels like out-of-range ones.
+        image = np.clip(
+            np.nan_to_num(image, nan=0.0, posinf=255.0, neginf=0.0), 0, 255
+        ).astype(np.uint8)
     if image.ndim == 2:
         return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
     if image.ndim == 3 and image.shape[2] == 1:
