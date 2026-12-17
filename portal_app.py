@@ -997,6 +997,7 @@ def main(argv=None):
     # timing / fps
     t0 = time.perf_counter()
     last_time = t0
+    last_timestamp_ms = -1   # last VIDEO-mode timestamp handed to MediaPipe
     fps_accum = 0.0
     fps_frames = 0
     fps = 30.0
@@ -1086,8 +1087,15 @@ def main(argv=None):
                                cv2.COLOR_BGR2RGB)
         else:
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        # VIDEO mode wants a monotonically increasing timestamp in ms
-        timestamp_ms = int((now - t0) * 1000)
+        # VIDEO mode wants a monotonically increasing timestamp in ms.
+        # Truncating to whole ms repeats the previous value whenever
+        # two frames land inside the same millisecond (a fast machine,
+        # downscaled detection, a small camera mode), and MediaPipe
+        # rejects a non-increasing timestamp — which the handler below
+        # turns into a fatal "Hand detection failed" exit. Step past
+        # the last value handed out instead of dying for a fast frame.
+        timestamp_ms = max(int((now - t0) * 1000), last_timestamp_ms + 1)
+        last_timestamp_ms = timestamp_ms
         try:
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
             result = landmarker.detect_for_video(mp_image, timestamp_ms)

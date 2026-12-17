@@ -186,7 +186,7 @@ class _NoHandsLandmarker:
         return None
 
 
-def _run_main_with_keys(monkeypatch, keys):
+def _run_main_with_keys(monkeypatch, keys, landmarker=None):
     # Drive main() through two frames, feeding it the given waitKey
     # sequence (e.g. [ord("f"), ord("q")]), and return its exit code.
     for name in ("CAM_INDEX", "FRAME_W", "FRAME_H", "FULLSCREEN",
@@ -206,7 +206,7 @@ def _run_main_with_keys(monkeypatch, keys):
     monkeypatch.setattr(
         portal_app.mp_vision.HandLandmarker,
         "create_from_options",
-        staticmethod(lambda options: _NoHandsLandmarker()),
+        staticmethod(lambda options: landmarker or _NoHandsLandmarker()),
     )
     return portal_app.main(["--windowed"])
 
@@ -255,3 +255,33 @@ def test_fps_hud_reports_real_rate_on_slow_frames(monkeypatch):
 
     assert _run_main_with_keys(monkeypatch, [ord("x"), ord("q")]) == 0
     assert seen[-1] == 2.0
+
+
+class _RecordingLandmarker(_NoHandsLandmarker):
+    """A no-hands landmarker that records the VIDEO-mode timestamps."""
+
+    def __init__(self):
+        self.timestamps = []
+
+    def detect_for_video(self, image, timestamp_ms):
+        self.timestamps.append(timestamp_ms)
+        return super().detect_for_video(image, timestamp_ms)
+
+
+def test_video_timestamps_increase_even_within_one_millisecond(monkeypatch):
+    # VIDEO mode rejects a non-increasing timestamp, but truncating
+    # the frame time to whole ms repeats the previous value whenever
+    # two frames land inside the same millisecond — a fast frame then
+    # killed the app through the detection-failure exit instead of
+    # just stepping the timestamp past the last one handed out.
+    times = iter([0.0, 0.0004, 0.0008])
+    monkeypatch.setattr(portal_app.time, "perf_counter", lambda: next(times))
+    # The fake landmarker ignores the image; building a real
+    # MediaPipe Image needs native libs this test does not.
+    monkeypatch.setattr(portal_app.mp, "Image", lambda **kwargs: object())
+    landmarker = _RecordingLandmarker()
+
+    assert _run_main_with_keys(
+        monkeypatch, [ord("x"), ord("q")], landmarker=landmarker
+    ) == 0
+    assert landmarker.timestamps == [0, 1]
