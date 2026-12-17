@@ -685,6 +685,30 @@ def test_blend_panel_saturates_out_of_range_panel_values():
     assert list(frame[15, 15]) == [255, 0, 255]
 
 
+def test_blend_panel_saturates_non_finite_panel_values():
+    # clip() leaves NaN untouched, so a float panel with a NaN channel
+    # reached the final uint8 cast — undefined, a RuntimeWarning per
+    # frame, and the panel composited black. Non-finite values now
+    # saturate like out-of-range ones (NaN/-inf to 0, +inf to 255),
+    # as the effects already do for float pixels; a NaN alpha plane
+    # reads as fully transparent instead of poisoning the composite.
+    panel = np.zeros((20, 20, 4), dtype=np.float64)
+    panel[:, :, 0] = float("nan")
+    panel[:, :, 1] = float("inf")
+    panel[:, :, 2] = float("-inf")
+    panel[:, :, 3] = float("inf")
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+    portal_app.blend_panel(frame, panel, 10, 10, alpha=1.0)
+
+    assert list(frame[15, 15]) == [0, 255, 0]
+
+    panel[:, :, 3] = float("nan")
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+    portal_app.blend_panel(frame, panel, 10, 10, alpha=1.0)
+
+    assert list(frame[15, 15]) == [100, 100, 100]
+
+
 def test_draw_corner_accents_tolerates_bad_time_length_and_color():
     # alpha was clamped, but t/length/color were not: t=nan crashed
     # int() in the bracket math, a string t/length crashed the

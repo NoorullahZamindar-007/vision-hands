@@ -777,7 +777,14 @@ def blend_panel(frame, panel, x, y, alpha=1.0):
     # wrapped in the final uint8 cast — 300 became 44 — and an alpha
     # plane of 510 extrapolated past opaque. Saturate the contents
     # like the alpha argument and the glow colors already do.
-    panel = np.clip(panel, 0, 255)
+    # clip() alone leaves NaN untouched, so a NaN channel (or alpha)
+    # still reached the uint8 cast below — undefined, plus a
+    # RuntimeWarning per frame, and the panel composited black.
+    # Saturate non-finite values like out-of-range ones, as the
+    # effects already do for float pixels.
+    panel = np.clip(
+        np.nan_to_num(panel, nan=0.0, posinf=255.0, neginf=0.0), 0, 255
+    )
     ph, pw = panel.shape[:2]
     x0 = max(int(x), 0)
     y0 = max(int(y), 0)
