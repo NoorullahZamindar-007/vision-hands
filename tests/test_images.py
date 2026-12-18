@@ -131,3 +131,19 @@ def test_effects_saturate_non_finite_float_pixels():
             result = effect(image.copy())
             assert result.shape == image.shape
             assert result.dtype == np.uint8
+
+
+def test_effects_reject_non_numeric_pixels():
+    # A string/object frame died inside clip() with a bare
+    # UFuncTypeError/TypeError, and a complex frame silently discarded
+    # its imaginary part with a warning; every effect must reject
+    # non-real-numeric pixels with a clear ValueError instead.
+    for bad in (
+        np.array([["a", "b"]]),
+        np.array([[object()]], dtype=object),
+        np.array([[1 + 2j]]),
+        None,
+    ):
+        for effect in portal_app.EFFECTS:
+            with pytest.raises(ValueError, match="numeric pixels"):
+                effect(bad)

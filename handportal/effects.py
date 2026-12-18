@@ -21,6 +21,14 @@ def _as_bgr(image):
     image = np.asarray(image)
     if image.size == 0:
         raise ValueError("effect image must not be empty.")
+    if image.dtype.kind not in "biuf":
+        # A string/object frame (or None, which asarray wraps as a 0-d
+        # object array) reached clip() below and died with a bare
+        # UFuncTypeError/TypeError, and a complex frame silently lost
+        # its imaginary part with a ComplexWarning per call. Reject
+        # non-real-numeric pixels with the same ValueError as a bad
+        # shape instead.
+        raise ValueError("effect image must contain numeric pixels.")
     if image.dtype != np.uint8:
         # clip() leaves NaN untouched, and casting NaN to uint8 is
         # undefined (plus a RuntimeWarning per call in the render
