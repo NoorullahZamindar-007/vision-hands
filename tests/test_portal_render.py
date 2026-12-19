@@ -746,3 +746,15 @@ def test_particle_spawn_and_update_tolerate_bad_count_and_dt():
         alive = portal_app.update_particles([particle], dt=bad_dt)
         assert alive == [particle]
         assert (particle.x, particle.life) == (10.0, 1.0)
+
+
+def test_blend_panel_rejects_non_numeric_panel():
+    # A string panel died in clip() with a bare UFuncTypeError and a
+    # complex panel silently discarded its imaginary part (with a
+    # ComplexWarning per frame); both are the clear ValueError the
+    # shape guard already raises, like the effects' _as_bgr.
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+    for bad in (np.full((20, 20, 4), "x"), np.full((20, 20, 4), 1 + 2j)):
+        with pytest.raises(ValueError, match="numeric pixels"):
+            portal_app.blend_panel(frame, bad, 10, 10)
+    assert np.all(frame == 100)
