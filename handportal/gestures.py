@@ -52,12 +52,25 @@ class PinchTrigger:
         # the comparison below ("'<' not supported between instances
         # of 'int' and 'str'") — the same hole QuadSmoother already
         # closes for its alpha, so coerce here and reject the same way.
+        # A bool is not a threshold (True silently became enter=1.0),
+        # and an infinite release passed 0 < enter < release while
+        # making the hysteresis width infinite, so the trigger could
+        # only ever re-arm on a missing hand. Reject both like the
+        # non-finite delta adjust() already rejects.
+        if isinstance(self.enter_threshold, bool) or isinstance(
+            self.release_threshold, bool
+        ):
+            raise ValueError("pinch thresholds must be numbers satisfying 0 < enter < release")
         try:
             self.enter_threshold = float(self.enter_threshold)
             self.release_threshold = float(self.release_threshold)
         except (TypeError, ValueError) as exc:
             raise ValueError("pinch thresholds must be numbers satisfying 0 < enter < release") from exc
-        if not 0 < self.enter_threshold < self.release_threshold:
+        if not (
+            math.isfinite(self.enter_threshold)
+            and math.isfinite(self.release_threshold)
+            and 0 < self.enter_threshold < self.release_threshold
+        ):
             raise ValueError("pinch thresholds must be numbers satisfying 0 < enter < release")
         self._initial_enter = self.enter_threshold
         self._initial_release = self.release_threshold
@@ -107,6 +120,10 @@ class PinchTrigger:
     def adjust(self, delta):
         # A non-numeric delta used to raise a bare TypeError from the
         # addition below — same class as the threshold hole above.
+        # A bool is not a delta either: adjust(True) added 1.0 and
+        # slammed the threshold to its cap.
+        if isinstance(delta, bool):
+            raise ValueError("pinch adjust delta must be a number.")
         try:
             delta = float(delta)
         except (TypeError, ValueError) as exc:

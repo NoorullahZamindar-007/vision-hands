@@ -234,3 +234,18 @@ def test_pinch_distance_returns_nan_for_short_or_malformed_hand():
     # And NaN readings never fire the trigger.
     trigger = PinchTrigger(0.055, 0.070)
     assert trigger.update([pinch_distance(short_hand)]) is False
+
+
+def test_trigger_rejects_bool_and_infinite_thresholds():
+    # True silently became enter=1.0, and an infinite release passed
+    # 0 < enter < release with an infinite hysteresis width, so the
+    # trigger could only re-arm on a missing hand.
+    for bad in ((True, 2), (0.055, True), (0.055, float("inf"))):
+        with pytest.raises(ValueError):
+            PinchTrigger(*bad)
+
+    # adjust(True) added 1.0 and slammed the threshold to its cap.
+    trigger = PinchTrigger(0.055, 0.070)
+    with pytest.raises(ValueError):
+        trigger.adjust(True)
+    assert trigger.enter_threshold == pytest.approx(0.055)
