@@ -820,6 +820,11 @@ def build_effect_panel(effect_idx, name, from_name, anim_p, accent):
     """
     if not PIL_AVAILABLE:
         return None
+    # A NaN/non-numeric animation progress crashed int() in the
+    # crossfade below (and an over-run value slid the labels past
+    # their endpoints); saturate it like the other render parameters,
+    # falling back to the settled label (see _clamped_number).
+    anim_p = _clamped_number(anim_p, 1.0, 0.0, 1.0)
     font_num = _font(13, bold=True)
     font_name = _font(28, bold=True)
     name_w = _text_width(name, font_name)
@@ -849,6 +854,11 @@ def build_fps_pill(fps):
     """Tiny unobtrusive FPS readout, top-right corner."""
     if not PIL_AVAILABLE:
         return None
+    # A non-numeric fps crashed the format below, and NaN/inf/negative
+    # values rendered as a nonsense readout ("nan FPS", "-5 FPS");
+    # saturate it like the other render parameters (see
+    # _clamped_number), so a bad reading shows 0 instead.
+    fps = _clamped_number(fps, 0.0, 0.0, 999.0)
     txt = f"{fps:3.0f} FPS"
     font = _font(12, bold=True)
     W = _text_width(txt, font) + 28
@@ -882,6 +892,9 @@ def _hud_fallback(frame, effect_name, fps):
     Minimal single-accent OpenCV HUD (only used if PIL is unavailable):
     effect name + tiny FPS, nothing else.
     """
+    # Same bad-fps hole as build_fps_pill: a non-numeric value crashed
+    # the format below and NaN rendered as "nan FPS".
+    fps = _clamped_number(fps, 0.0, 0.0, 999.0)
     w = frame.shape[1]
     cv2.putText(frame, effect_name, (16, 30),
                 cv2.FONT_HERSHEY_DUPLEX, 0.8, ACCENT, 2, cv2.LINE_AA)

@@ -472,6 +472,29 @@ def test_pil_rgb_alpha_saturates():
     assert portal_app._pil_rgb((255, 170, 64))[3] == 255
 
 
+def test_hud_builders_tolerate_bad_animation_and_fps_values():
+    # A NaN animation progress crashed int() in the label crossfade,
+    # a non-numeric fps crashed the pill's format, and NaN/negative
+    # fps rendered as a nonsense readout. Saturate both like the
+    # other render parameters instead of killing the render loop.
+    if not portal_app.PIL_AVAILABLE:
+        pytest.skip("PIL is unavailable")
+
+    settled = portal_app.build_effect_panel(0, "Thermal", "Edge Mesh", 1.0, (255, 170, 64))
+    for bad_anim in (float("nan"), None, "soon", 2.0):
+        panel = portal_app.build_effect_panel(
+            0, "Thermal", "Edge Mesh", bad_anim, (255, 170, 64)
+        )
+        assert np.array_equal(panel, settled)
+
+    zero = portal_app.build_fps_pill(0)
+    for bad_fps in (float("nan"), None, "fast", -5):
+        assert np.array_equal(portal_app.build_fps_pill(bad_fps), zero)
+    assert np.array_equal(
+        portal_app.build_fps_pill(float("inf")), portal_app.build_fps_pill(999)
+    )
+
+
 def test_hud_fallback_draws_without_pil():
     # The OpenCV fallback HUD is only used when PIL is missing; it must
     # still draw the effect name and FPS instead of crashing.
@@ -479,6 +502,13 @@ def test_hud_fallback_draws_without_pil():
     portal_app._hud_fallback(frame, "Thermal", 30.0)
 
     assert np.any(frame[:40, :] != 100)  # text lands in the top strip
+
+    # The fallback shares build_fps_pill's bad-fps hole: a non-numeric
+    # value crashed its format and NaN drew "nan FPS".
+    for bad_fps in (float("nan"), None, "fast", -5):
+        frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+        portal_app._hud_fallback(frame, "Thermal", bad_fps)
+        assert np.any(frame[:40, :] != 100)
 
 
 def _no_display(monkeypatch):
