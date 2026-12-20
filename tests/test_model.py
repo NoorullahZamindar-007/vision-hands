@@ -18,6 +18,33 @@ def test_existing_verified_model_is_reused(tmp_path):
     assert ensure_model(model, expected_sha256=digest) == model
 
 
+def test_uppercase_expected_checksum_is_accepted(tmp_path):
+    # A digest copied from a checksum tool is often uppercase (or
+    # whitespace-padded); comparing it verbatim rejected a perfectly
+    # valid existing model as corrupt and told the user to delete it.
+    model = tmp_path / "model.task"
+    model.write_bytes(b"valid model")
+    digest = sha256(b"valid model").hexdigest()
+    assert ensure_model(model, expected_sha256=f"  {digest.upper()}\n") == model
+
+
+def test_malformed_expected_checksum_is_rejected_before_download(monkeypatch, tmp_path):
+    # A malformed expected digest (None, a truncated copy, non-hex)
+    # used to be discovered only after downloading the whole model,
+    # as a misleading checksum failure. Reject it up front, without
+    # touching the network.
+    import handportal.model as model_module
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("urlopen must not be called for a malformed digest")
+
+    monkeypatch.setattr(model_module.urllib.request, "urlopen", _boom)
+    for bad in (None, 123, "", "abc123", "z" * 64, "0" * 63):
+        with pytest.raises(RuntimeError, match="64-character hex SHA-256"):
+            ensure_model(tmp_path / "model.task", expected_sha256=bad)
+    assert not (tmp_path / "model.task").exists()
+
+
 def test_existing_corrupt_model_is_rejected(tmp_path):
     model = tmp_path / "model.task"
     model.write_bytes(b"corrupt")

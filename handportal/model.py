@@ -36,6 +36,19 @@ def ensure_model(path, url=MODEL_URL, expected_sha256=MODEL_SHA256):
         target = Path(path)
     except TypeError as exc:
         raise RuntimeError("Model path must be a file path.") from exc
+    # A digest copied from a checksum tool is often uppercase (or
+    # padded with whitespace): comparing it verbatim rejected a
+    # perfectly valid existing model as corrupt. Normalise it, and
+    # reject a value that is not a SHA-256 digest at all up front —
+    # otherwise a malformed expected value was only discovered after
+    # downloading the whole model, as a misleading checksum failure.
+    if not isinstance(expected_sha256, str):
+        raise RuntimeError("Expected model checksum must be a 64-character hex SHA-256 digest.")
+    expected_sha256 = expected_sha256.strip().lower()
+    if len(expected_sha256) != 64 or any(
+        c not in "0123456789abcdef" for c in expected_sha256
+    ):
+        raise RuntimeError("Expected model checksum must be a 64-character hex SHA-256 digest.")
     if target.exists():
         if not target.is_file():
             raise RuntimeError(f"Model path is not a file: {target}.")
