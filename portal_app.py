@@ -286,7 +286,17 @@ def _dim(color, f):
 
 
 def _lerp_color(c1, c2, t):
-    return tuple(int(round(a + (b - a) * t)) for a, b in zip(c1, c2, strict=True))
+    # The one color helper that did not saturate: a t outside 0..1
+    # extrapolated channels past 255 (t=2 gave (510, 510, 510), which
+    # cv2 then wrapped/clipped unpredictably in the glow), a NaN t
+    # crashed int(round(nan)) and killed the render loop, and a
+    # mismatched-length color raised from zip(strict=True). Clamp t
+    # and both endpoints like _dim/_pil_rgb already do (see
+    # _clamped_number/_clamped_color below).
+    t = _clamped_number(t, 0.0, 0.0, 1.0)
+    start = _clamped_color(c1)
+    end = _clamped_color(c2)
+    return tuple(int(round(a + (b - a) * t)) for a, b in zip(start, end, strict=True))
 
 
 def _pil_rgb(color, a=255):

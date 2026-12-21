@@ -788,3 +788,14 @@ def test_blend_panel_rejects_non_numeric_panel():
         with pytest.raises(ValueError, match="numeric pixels"):
             portal_app.blend_panel(frame, bad, 10, 10)
     assert np.all(frame == 100)
+
+
+def test_lerp_color_saturates():
+    # _lerp_color was the one color helper that did not saturate: t=2
+    # extrapolated to (510, 510, 510) for cv2 to wrap, and a NaN t
+    # crashed int(round(nan)) in the render loop.
+    assert portal_app._lerp_color((0, 0, 0), (255, 255, 255), 0.5) == (128, 128, 128)
+    assert portal_app._lerp_color((0, 0, 0), (255, 255, 255), 2) == (255, 255, 255)
+    assert portal_app._lerp_color((0, 0, 0), (255, 255, 255), -1) == (0, 0, 0)
+    assert portal_app._lerp_color((10, 20, 30), (255, 255, 255), float("nan")) == (10, 20, 30)
+    assert portal_app._lerp_color((300, -5, 999), (0, 0, 0), 0) == (255, 0, 255)
