@@ -249,3 +249,20 @@ def test_trigger_rejects_bool_and_infinite_thresholds():
     with pytest.raises(ValueError):
         trigger.adjust(True)
     assert trigger.enter_threshold == pytest.approx(0.055)
+
+
+def test_huge_int_values_do_not_raise_overflow_error():
+    # float(10**400) / math.hypot(10**400) raise OverflowError, which
+    # none of the TypeError/ValueError guards caught: a huge-int aspect,
+    # landmark coordinate, threshold or delta crashed the gesture loop
+    # instead of falling back / being dropped / raising ValueError.
+    import math as _math
+
+    assert normalized_distance(point(0, 0), point(0.03, 0.04), aspect=10**400) == pytest.approx(0.05)
+    hand = [point(0, 0) for _ in range(21)]
+    hand[8] = point(10**400, 0)
+    assert _math.isnan(pinch_distance(hand))
+    with pytest.raises(ValueError):
+        PinchTrigger(10**400, 10**401)
+    with pytest.raises(ValueError):
+        PinchTrigger().adjust(10**400)

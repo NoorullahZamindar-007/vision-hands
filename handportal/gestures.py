@@ -19,7 +19,10 @@ def normalized_distance(a, b, aspect=1.0):
     """
     try:
         aspect = float(aspect)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # float(10**400) raises OverflowError, not ValueError: a huge
+        # int aspect crashed here instead of falling back like the
+        # non-positive/non-finite values below.
         aspect = 1.0
     if not math.isfinite(aspect) or aspect <= 0:
         aspect = 1.0
@@ -35,7 +38,10 @@ def pinch_distance(hand, thumb_tip=4, index_tip=8, aspect=1.0):
     # int keys raises KeyError the same way, so it is dropped too.
     try:
         return normalized_distance(hand[thumb_tip], hand[index_tip], aspect)
-    except (IndexError, AttributeError, TypeError, KeyError):
+    except (IndexError, AttributeError, TypeError, KeyError, OverflowError):
+        # OverflowError: math.hypot on a huge-int coordinate
+        # (10**400) raises it instead of returning inf, so one glitchy
+        # landmark killed the gesture loop instead of being dropped.
         return float("nan")
 
 
@@ -64,7 +70,9 @@ class PinchTrigger:
         try:
             self.enter_threshold = float(self.enter_threshold)
             self.release_threshold = float(self.release_threshold)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
+            # OverflowError: float(10**400) — a huge-int threshold
+            # escaped as a bare OverflowError, not this ValueError.
             raise ValueError("pinch thresholds must be numbers satisfying 0 < enter < release") from exc
         if not (
             math.isfinite(self.enter_threshold)
@@ -126,7 +134,8 @@ class PinchTrigger:
             raise ValueError("pinch adjust delta must be a number.")
         try:
             delta = float(delta)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
+            # OverflowError: float(10**400), same hole as above.
             raise ValueError("pinch adjust delta must be a number.") from exc
         # A non-finite delta passes float() but collapses the
         # thresholds: max(0.005, nan) is 0.005 (NaN comparisons are
