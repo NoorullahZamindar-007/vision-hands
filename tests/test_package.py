@@ -42,3 +42,13 @@ def test_unknown_attribute_raises_attribute_error():
     # not a silent None.
     with pytest.raises(AttributeError):
         _missing = handportal.no_such_effect
+
+
+def test_dir_lists_the_lazy_effects_without_import_machinery():
+    # dir() used to hide the lazily-resolved effects until first
+    # access (tab-completion claimed thermal/EFFECTS did not exist)
+    # while leaking importlib/version as public names.
+    listed = dir(handportal)
+    assert listed == sorted(handportal.__all__)
+    assert "thermal" in listed
+    assert "importlib" not in listed

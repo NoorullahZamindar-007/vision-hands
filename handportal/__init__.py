@@ -75,3 +75,12 @@ def __getattr__(name):
         globals()[name] = value
         return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    # Without this, dir(handportal) hid every lazily-resolved effect
+    # (thermal, EFFECTS, ...) until first access — so tab-completion
+    # and introspection claimed the documented public API did not
+    # exist — while leaking the import machinery (importlib, version)
+    # as if it were part of that API. Report exactly __all__.
+    return sorted(__all__)
