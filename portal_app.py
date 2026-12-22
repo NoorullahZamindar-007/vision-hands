@@ -152,6 +152,30 @@ def ensure_model_downloaded():
     return ensure_model(MODEL_PATH)
 
 
+def _as_bgr_frame(frame):
+    """Normalise a camera frame to 3-channel BGR, or None if unusable.
+
+    Most webcams deliver BGR, but some backends (IR/grayscale cameras,
+    virtual cameras) deliver a single channel or BGRA. The render
+    pipeline assumes BGR throughout: a BGRA frame died in the vignette
+    multiply and a grayscale frame died compositing the HUD/portal, so
+    convert once at capture. An empty frame (a backend reporting
+    success with no pixels while the camera disconnects) is unusable
+    the same way a failed read is.
+    """
+    if frame is None or getattr(frame, "size", 0) == 0:
+        return None
+    if frame.ndim == 2:
+        return cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+    if frame.ndim == 3 and frame.shape[2] == 1:
+        return cv2.cvtColor(frame[:, :, 0], cv2.COLOR_GRAY2BGR)
+    if frame.ndim == 3 and frame.shape[2] == 4:
+        return cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+    if frame.ndim == 3 and frame.shape[2] == 3:
+        return frame
+    return None
+
+
 # ----------------------------------------------------------------------
 # Geometry helpers
 # ----------------------------------------------------------------------
@@ -1081,7 +1105,8 @@ def main(argv=None):
     detection_failed = False
     while True:
         ok, frame = cap.read()
-        if not ok:
+        frame = _as_bgr_frame(frame) if ok else None
+        if frame is None:
             print("Camera stopped returning frames; closing HandPortal.")
             camera_failed = True
             break

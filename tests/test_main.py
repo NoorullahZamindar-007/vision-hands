@@ -186,7 +186,7 @@ class _NoHandsLandmarker:
         return None
 
 
-def _run_main_with_keys(monkeypatch, keys, landmarker=None):
+def _run_main_with_keys(monkeypatch, keys, landmarker=None, capture=_TwoFrameCapture):
     # Drive main() through two frames, feeding it the given waitKey
     # sequence (e.g. [ord("f"), ord("q")]), and return its exit code.
     for name in ("CAM_INDEX", "FRAME_W", "FRAME_H", "FULLSCREEN",
@@ -196,7 +196,7 @@ def _run_main_with_keys(monkeypatch, keys, landmarker=None):
                         lambda: Path("fake.task"))
     monkeypatch.setattr(portal_app, "_detect_screen_resolution",
                         lambda: (1920, 1080))
-    monkeypatch.setattr(portal_app.cv2, "VideoCapture", _TwoFrameCapture)
+    monkeypatch.setattr(portal_app.cv2, "VideoCapture", capture)
     monkeypatch.setattr(portal_app.cv2, "namedWindow", lambda *args, **kwargs: None)
     monkeypatch.setattr(portal_app.cv2, "resizeWindow", lambda *args, **kwargs: None)
     monkeypatch.setattr(portal_app.cv2, "destroyAllWindows", lambda: None)
@@ -285,3 +285,53 @@ def test_video_timestamps_increase_even_within_one_millisecond(monkeypatch):
         monkeypatch, [ord("x"), ord("q")], landmarker=landmarker
     ) == 0
     assert landmarker.timestamps == [0, 1]
+
+
+class _GrayFrameCapture(_TwoFrameCapture):
+    """A grayscale camera: frames arrive single-channel, not BGR."""
+
+    def read(self):
+        self.reads += 1
+        if self.reads <= 2:
+            return True, np.zeros((720, 1280), dtype=np.uint8)
+        return False, None
+
+
+class _BgraFrameCapture(_TwoFrameCapture):
+    """A virtual camera delivering BGRA frames instead of BGR."""
+
+    def read(self):
+        self.reads += 1
+        if self.reads <= 2:
+            return True, np.zeros((720, 1280, 4), dtype=np.uint8)
+        return False, None
+
+
+class _EmptyFrameCapture(_FakeCapture):
+    """A disconnecting camera reporting success with no pixels."""
+
+    def read(self):
+        return True, np.zeros((0, 0, 3), dtype=np.uint8)
+
+
+def test_grayscale_and_bgra_camera_frames_are_normalised(monkeypatch):
+    # The render pipeline assumes 3-channel BGR: a BGRA frame used to
+    # die in the vignette multiply and a grayscale frame compositing
+    # the HUD, so both must be converted at capture and run cleanly.
+    monkeypatch.setattr(portal_app.mp, "Image", lambda **kwargs: object())
+    for capture in (_GrayFrameCapture, _BgraFrameCapture):
+        assert _run_main_with_keys(
+            monkeypatch, [ord("x"), ord("q")], capture=capture
+        ) == 0
+
+
+def test_empty_camera_frame_exits_nonzero(monkeypatch, capsys):
+    # A backend reporting success with an empty frame (camera
+    # disconnecting) used to crash in cvtColor instead of taking the
+    # camera-failure exit a failed read already takes.
+    monkeypatch.setattr(portal_app.mp, "Image", lambda **kwargs: object())
+
+    assert _run_main_with_keys(
+        monkeypatch, [ord("q")], capture=_EmptyFrameCapture
+    ) == 1
+    assert "Camera stopped returning frames" in capsys.readouterr().out
