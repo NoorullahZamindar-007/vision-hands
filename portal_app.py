@@ -203,7 +203,10 @@ class QuadSmoother:
         # of silently mis-smoothing.
         try:
             alpha = float(alpha)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
+            # OverflowError: float(10**400) — a huge-int alpha escaped
+            # as a bare OverflowError, not this ValueError (the gesture
+            # helpers already guard this; the portal ones did not).
             raise ValueError("QuadSmoother alpha must be a number in (0, 1].") from exc
         if not 0 < alpha <= 1:
             raise ValueError("QuadSmoother alpha must be a number in (0, 1].")
@@ -219,7 +222,7 @@ class QuadSmoother:
         # is not a quad at all is dropped like a non-finite frame.
         try:
             quad_pts = np.asarray(quad_pts, dtype=np.float32)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return self.smoothed
         # A value that parses as an array but is not a quad at all (a
         # scalar, a 2-point list, a 3-D array) used to be stored as the
@@ -270,7 +273,7 @@ def build_quad_from_index_fingers(hand_a, hand_b, w, h):
     try:
         tip_a = landmark_px(hand_a[INDEX_TIP], w, h)
         tip_b = landmark_px(hand_b[INDEX_TIP], w, h)
-    except (IndexError, AttributeError, TypeError, ValueError, KeyError):
+    except (IndexError, AttributeError, TypeError, ValueError, KeyError, OverflowError):
         return None
 
     if not np.isfinite(tip_a).all() or not np.isfinite(tip_b).all():
@@ -350,11 +353,23 @@ def _clamped_number(value, default, lo, hi):
     """
     try:
         number = float(value)
+    except OverflowError:
+        # float(10**400): a huge int is still a number, just far
+        # outside [lo, hi], so saturate to the nearer bound like an
+        # infinite value does below instead of crashing the loop.
+        return hi if value > 0 else lo
     except (TypeError, ValueError):
         return default
     if number != number:
         return default
     return max(lo, min(hi, number))
+
+
+def _channel(value):
+    try:
+        return float(value)
+    except OverflowError:
+        return 255.0 if value > 0 else 0.0
 
 
 def _clamped_color(color, default=ACCENT):
@@ -370,7 +385,11 @@ def _clamped_color(color, default=ACCENT):
     _clamped_number).
     """
     try:
-        values = tuple(float(c) for c in color)
+        values = tuple(
+            # float(10**400) raises OverflowError: a huge-int channel
+            # saturates to full/zero strength like 999/-5 do below.
+            _channel(c) for c in color
+        )
     except (TypeError, ValueError):
         return default
     if len(values) != 3 or any(v != v for v in values):
@@ -400,7 +419,9 @@ def _as_quad(quad_pts):
     """
     try:
         quad = np.asarray(quad_pts, dtype=np.float32)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError: a huge-int coordinate (10**400) cannot convert
+        # to float32; drop the quad like a non-finite one.
         return None
     if quad.shape != (4, 2) or not np.isfinite(quad).all():
         return None
@@ -558,7 +579,7 @@ def draw_corner_accents(frame, quad_pts, color, t, alpha=1.0, length=16):
     # default length, and clamp the length like the other parameters.
     try:
         t = float(t)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         t = 0.0
     if not math.isfinite(t):
         t = 0.0
@@ -641,7 +662,7 @@ def update_particles(particles, dt):
     # once for inf), so it leaves them untouched the same way.
     try:
         dt = float(dt)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         dt = 0.0
     if not math.isfinite(dt):
         dt = 0.0
@@ -707,7 +728,12 @@ def pinch_distance(hand_landmarks_list, w=None, h=None):
     handportal.gestures.normalized_distance); without them the old
     per-axis-normalized distance is returned.
     """
-    aspect = (w / h) if w and h else 1.0
+    try:
+        aspect = (w / h) if w and h else 1.0
+    except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+        # A huge-int frame size (10**400 / 1) raised OverflowError
+        # before normalized_distance could fall back to aspect 1.0.
+        aspect = 1.0
     return gesture_pinch_distance(hand_landmarks_list, THUMB_TIP, INDEX_TIP, aspect)
 
 
@@ -1027,7 +1053,7 @@ def main(argv=None):
     try:
         pinch_width = config.PINCH_RELEASE_THRESHOLD - config.PINCH_ENTER_THRESHOLD
         pinch_trigger = PinchTrigger(args.pinch_threshold, min(0.22, args.pinch_threshold + pinch_width))
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         # A hand-edited config.py can set PINCH_RELEASE_THRESHOLD at or
         # below PINCH_ENTER_THRESHOLD (or to a non-number): PinchTrigger
         # rejects that, but as a bare traceback it hides which setting is

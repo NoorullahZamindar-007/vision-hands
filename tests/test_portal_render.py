@@ -799,3 +799,29 @@ def test_lerp_color_saturates():
     assert portal_app._lerp_color((0, 0, 0), (255, 255, 255), -1) == (0, 0, 0)
     assert portal_app._lerp_color((10, 20, 30), (255, 255, 255), float("nan")) == (10, 20, 30)
     assert portal_app._lerp_color((300, -5, 999), (0, 0, 0), 0) == (255, 0, 255)
+
+
+def test_huge_int_values_do_not_raise_overflow_error():
+    # float(10**400) raises OverflowError, which none of the portal
+    # helpers' TypeError/ValueError guards caught — the gesture helpers
+    # were fixed for this, but a huge-int alpha/color/dt/time/quad
+    # still killed the render loop from the portal side.
+    huge = 10**400
+    assert portal_app._clamped_number(huge, 1.0, 0.0, 1.0) == 1.0
+    assert portal_app._clamped_number(-huge, 1.0, 0.0, 1.0) == 0.0
+    assert portal_app._clamped_color((huge, -huge, 12)) == (255, 0, 12)
+    assert portal_app._lerp_color((huge, 0, 0), (0, 0, 0), 0) == (255, 0, 0)
+    with pytest.raises(ValueError, match="alpha"):
+        portal_app.QuadSmoother(alpha=huge)
+    smoother = portal_app.QuadSmoother(alpha=0.35)
+    assert smoother.update([(huge, 0)] * 4) is None
+    assert portal_app._as_quad([(huge, 0)] * 4) is None
+    hand = [SimpleNamespace(x=0.1, y=0.1)] * 21
+    assert portal_app.build_quad_from_index_fingers(hand, hand, huge, 100) is None
+    assert portal_app.pinch_distance(hand, w=huge, h=1) == pytest.approx(0.0)
+    particle = portal_app.Particle(10.0, 10.0, 5.0, 0.0, 1.0, 0.3)
+    assert portal_app.update_particles([particle], dt=huge) == [particle]
+    assert (particle.x, particle.life) == (10.0, 1.0)
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+    portal_app.draw_corner_accents(frame, _quad(), (0, 255, 0), t=huge)
+    assert portal_app.make_vignette_layer(4, 4, strength=huge).shape == (4, 4, 3)
