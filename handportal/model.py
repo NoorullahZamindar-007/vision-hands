@@ -4,6 +4,7 @@ import http.client
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from hashlib import sha256
 from pathlib import Path
@@ -80,6 +81,19 @@ def ensure_model(path, url=MODEL_URL, expected_sha256=MODEL_SHA256):
     # instead of the friendly download error below; fail that way
     # without retrying a value that cannot work.
     if not isinstance(url, str) or not url.strip():
+        raise RuntimeError(
+            f"Could not download the hand model. Check your connection or place it at {target}."
+        )
+    # urlopen happily opens more than HTTP: a file:// URL read a local
+    # file off disk (only the checksum stopped it being installed as
+    # the model), and ftp:// went to the network stack too. The model
+    # only ever comes over HTTP(S), so reject any other scheme — and
+    # a hostless/malformed URL — up front instead of retrying a value
+    # that cannot work. A whitespace-padded URL (pasted, like the
+    # checksum above) is stripped rather than failing in urlopen.
+    url = url.strip()
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
         raise RuntimeError(
             f"Could not download the hand model. Check your connection or place it at {target}."
         )

@@ -812,6 +812,25 @@ def _text_width(text, font):
     return bbox[2] - bbox[0]
 
 
+def _pixel_offset(value):
+    """Coerce a HUD offset/window dimension to an int, or None.
+
+    blend_panel's alpha and panel contents already saturate bad
+    values, but its x/y went straight to int(): a NaN offset (an
+    animation progress gone wrong) raised ValueError, an infinite
+    one OverflowError, and None a bare TypeError — each killing the
+    render loop over a decorative HUD panel. _fill_window's window
+    size had the same hole (a float size crashed the crop slice, a
+    huge-int one overflowed the scale division). A value that is
+    not a usable pixel coordinate is reported as None so callers
+    can skip the decoration / leave the frame unfilled instead.
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def blend_panel(frame, panel, x, y, alpha=1.0):
     """Alpha-composite a small RGBA numpy panel onto the BGR frame.
     `alpha` (0..1) scales the panel's opacity (used to fade the hint out)."""
@@ -853,14 +872,18 @@ def blend_panel(frame, panel, x, y, alpha=1.0):
         np.nan_to_num(panel, nan=0.0, posinf=255.0, neginf=0.0), 0, 255
     )
     ph, pw = panel.shape[:2]
-    x0 = max(int(x), 0)
-    y0 = max(int(y), 0)
-    x1 = min(int(x) + pw, frame.shape[1])
-    y1 = min(int(y) + ph, frame.shape[0])
+    x = _pixel_offset(x)
+    y = _pixel_offset(y)
+    if x is None or y is None:
+        return
+    x0 = max(x, 0)
+    y0 = max(y, 0)
+    x1 = min(x + pw, frame.shape[1])
+    y1 = min(y + ph, frame.shape[0])
     if x1 <= x0 or y1 <= y0:
         return
-    sy0, sy1 = y0 - int(y), y1 - int(y)
-    sx0, sx1 = x0 - int(x), x1 - int(x)
+    sy0, sy1 = y0 - y, y1 - y
+    sx0, sx1 = x0 - x, x1 - x
     if panel.shape[2] == 4:
         a = panel[sy0:sy1, sx0:sx1, 3:4].astype(np.float32) / 255.0
     else:
@@ -971,7 +994,23 @@ def _fill_window(frame, win_w, win_h):
     camera on a 16:9 monitor fills the screen 1:1.
     """
     fh, fw = frame.shape[:2]
-    if win_w <= 0 or win_h <= 0 or fw <= 0 or fh <= 0:
+    # The window rect comes from the OS, but a bad size must not kill
+    # the loop: a float width crashed the crop slice below, a NaN or
+    # string one crashed the comparison, and a huge-int one
+    # overflowed the scale division (see _pixel_offset). Anything
+    # that is not a plausible window dimension — non-numeric,
+    # non-finite, or far beyond any real display (the CLI already
+    # caps frames at 8K) — leaves the frame unfilled instead.
+    win_w = _pixel_offset(win_w)
+    win_h = _pixel_offset(win_h)
+    if (
+        win_w is None
+        or win_h is None
+        or not 0 < win_w <= 32768
+        or not 0 < win_h <= 32768
+        or fw <= 0
+        or fh <= 0
+    ):
         return frame
     if fw == win_w and fh == win_h:
         return frame
