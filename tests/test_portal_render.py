@@ -825,3 +825,32 @@ def test_huge_int_values_do_not_raise_overflow_error():
     frame = np.full((100, 100, 3), 100, dtype=np.uint8)
     portal_app.draw_corner_accents(frame, _quad(), (0, 255, 0), t=huge)
     assert portal_app.make_vignette_layer(4, 4, strength=huge).shape == (4, 4, 3)
+
+
+def test_blend_panel_and_fill_window_tolerate_bad_offsets_and_sizes():
+    # blend_panel saturated its alpha and panel contents, but x/y went
+    # straight to int(): a NaN offset raised ValueError, an infinite
+    # one OverflowError, and None a bare TypeError, killing the render
+    # loop over a decorative HUD panel. _fill_window had the same
+    # hole: a float window width crashed the crop slice, a NaN/string
+    # one the comparison, and a huge-int one the scale division.
+    frame = np.full((100, 100, 3), 100, dtype=np.uint8)
+    panel = _opaque_panel()
+    for bad in (float("nan"), float("inf"), float("-inf"), None, [10]):
+        portal_app.blend_panel(frame, panel, bad, 10)
+        portal_app.blend_panel(frame, panel, 10, bad)
+    assert np.all(frame == 100)
+
+    for bad_w, bad_h in [
+        (float("nan"), 100),
+        (100, float("inf")),
+        (None, 100),
+        ("wide", 100),
+        (10**400, 100),
+        (0, 100),
+        (-5, 100),
+    ]:
+        assert portal_app._fill_window(frame, bad_w, bad_h) is frame
+    # A float window size truncates to whole pixels instead of
+    # crashing the crop slice.
+    assert portal_app._fill_window(frame, 50.9, 50.9).shape == (50, 50, 3)
