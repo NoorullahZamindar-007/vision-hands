@@ -271,3 +271,61 @@ def test_oversized_model_download_is_refused(monkeypatch, tmp_path):
 
     assert not (tmp_path / "model.task").exists()
     assert not list(tmp_path.glob("*.download"))
+
+
+def test_non_http_model_url_is_refused_before_download(monkeypatch, tmp_path):
+    # urlopen opens more than HTTP: a file:// URL read a local file
+    # off disk (only the checksum stopped it being installed as the
+    # model) and ftp:// reached the network stack. The model only
+    # ever comes over HTTP(S), so other schemes — and hostless URLs —
+    # are refused before urlopen is called at all.
+    import handportal.model as model_module
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("urlopen must not be called for a non-HTTP URL")
+
+    monkeypatch.setattr(model_module.urllib.request, "urlopen", _boom)
+    for bad_url in (
+        "file:///etc/passwd",
+        "ftp://example.com/model.task",
+        "https:///model.task",
+        "notaurl",
+    ):
+        with pytest.raises(RuntimeError, match="Could not download the hand model"):
+            ensure_model(tmp_path / "model.task", url=bad_url, expected_sha256="0" * 64)
+    assert not (tmp_path / "model.task").exists()
+
+
+def test_whitespace_padded_model_url_is_stripped(monkeypatch, tmp_path):
+    # A URL pasted with surrounding whitespace (like the checksum
+    # already tolerates) used to fail inside urlopen and report a
+    # misleading connection error; strip it and download normally.
+    import hashlib
+    from io import BytesIO
+
+    import handportal.model as model_module
+
+    payload = b"fake-model-bytes"
+    seen = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return BytesIO(payload)
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(url, timeout=None):
+        seen["url"] = url
+        return FakeResponse()
+
+    monkeypatch.setattr(model_module.urllib.request, "urlopen", _fake_urlopen)
+    target = tmp_path / "model.task"
+    result = ensure_model(
+        target,
+        url="  https://example.com/model.task\n",
+        expected_sha256=hashlib.sha256(payload).hexdigest(),
+    )
+    assert result == target
+    assert target.read_bytes() == payload
+    assert seen["url"] == "https://example.com/model.task"
