@@ -45,6 +45,21 @@ def pinch_distance(hand, thumb_tip=4, index_tip=8, aspect=1.0):
         return float("nan")
 
 
+def _is_finite_reading(value):
+    # math.isfinite(10**400) raises OverflowError instead of
+    # returning a bool: a huge-int reading (a caller passing raw
+    # pixel counts scaled wrong, say) crashed PinchTrigger.update
+    # instead of being dropped like a NaN/inf reading. Dropping it
+    # is also the right outcome either way — a huge positive
+    # distance is past the release threshold, so the empty set it
+    # leaves behind re-arms a disarmed trigger exactly as a release
+    # would, and a huge negative one must not fire a pinch.
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 @dataclass
 class PinchTrigger:
     """One-shot pinch detector with hysteresis to reject landmark jitter."""
@@ -116,7 +131,7 @@ class PinchTrigger:
         # and kill the gesture loop; drop those the same way.
         values = tuple(
             d for d in distances
-            if isinstance(d, numbers.Real) and not isinstance(d, bool) and math.isfinite(d)
+            if isinstance(d, numbers.Real) and not isinstance(d, bool) and _is_finite_reading(d)
         )
         if self.armed and any(d < self.enter_threshold for d in values):
             self.armed = False

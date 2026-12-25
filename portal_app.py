@@ -425,7 +425,16 @@ def _as_quad(quad_pts):
         return None
     if quad.shape != (4, 2) or not np.isfinite(quad).all():
         return None
-    return quad
+    # A finite coordinate can still sit far outside int32 (1e30 from
+    # a caller scaling landmarks wrong): draw_corner_accents handed
+    # it to cv2.circle, which raised cv2.error and killed the render
+    # loop, and the mask code's astype(np.int32) wrapped it to a
+    # negative point (with a RuntimeWarning) so the portal mask was
+    # drawn from a corner that was never there. Saturate coordinates
+    # well past any real frame (the window fill already caps at
+    # 32768) but inside int32, so off-frame corners stay off-frame
+    # and every downstream cv2 call sees a drawable point.
+    return np.clip(quad, -(2**30), 2**30)
 
 
 def render_portal_into_quad(frame, effect_fn, quad_pts,
