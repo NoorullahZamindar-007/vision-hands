@@ -249,6 +249,34 @@ def test_render_functions_drop_malformed_quad():
         assert np.array_equal(frame, before)
 
 
+def test_render_functions_tolerate_far_off_finite_quad():
+    # A finite coordinate can still sit far outside int32 (1e30 from
+    # a caller scaling landmarks wrong): draw_corner_accents handed
+    # it to cv2.circle, which raised cv2.error and killed the render
+    # loop, and the mask code's astype(np.int32) wrapped it to a
+    # negative point with a RuntimeWarning. _as_quad saturates such
+    # coordinates, so an entirely off-frame quad draws nothing and a
+    # quad running off the right edge still fills to that edge.
+    import warnings
+
+    far = [[1e30, 1e30], [1e30, 1e30], [1e30, 1e30], [1e30, 1e30]]
+    frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+    before = frame.copy()
+    portal_app.render_portal_into_quad(frame, _solid(200), far)
+    portal_app.draw_portal_glow(frame, far, (0, 0, 255), intensity=1.0)
+    portal_app.draw_corner_accents(frame, far, (0, 255, 0), t=0.0)
+    assert np.array_equal(frame, before)
+
+    overlapping = [[50, 50], [1e30, 50], [1e30, 150], [50, 150]]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        portal_app.render_portal_into_quad(frame, _solid(200), overlapping)
+        portal_app.draw_portal_glow(frame, overlapping, (0, 0, 255), intensity=1.0)
+        portal_app.draw_corner_accents(frame, overlapping, (0, 255, 0), t=0.0)
+    # The portal fills right up to the frame's right edge.
+    assert np.all(frame[100, 190] >= 200)
+
+
 def test_particles_spawn_drift_and_expire():
     particles = []
     portal_app.spawn_particles(particles, _quad(), 5)
