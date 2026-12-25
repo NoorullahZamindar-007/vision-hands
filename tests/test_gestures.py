@@ -266,3 +266,18 @@ def test_huge_int_values_do_not_raise_overflow_error():
         PinchTrigger(10**400, 10**401)
     with pytest.raises(ValueError):
         PinchTrigger().adjust(10**400)
+
+    # A huge-int *reading* crashed update() the same way:
+    # math.isfinite(10**400) raises OverflowError in the filter, so
+    # one bad reading killed the gesture loop instead of being
+    # dropped like a NaN. A huge positive distance is past the
+    # release threshold, so dropping it re-arms a disarmed trigger
+    # exactly as a release would; a huge negative one must not fire.
+    trigger = PinchTrigger(0.055, 0.070)
+    assert trigger.update([10**400]) is False
+    assert trigger.update(10**400) is False
+    assert trigger.armed is True
+    assert trigger.update([0.01, 10**400]) is True  # a real pinch still fires
+    assert trigger.update([10**400]) is False
+    assert trigger.armed is True  # ...and the huge reading re-armed it
+    assert trigger.update([-10**400]) is False
