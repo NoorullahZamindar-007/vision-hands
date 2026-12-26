@@ -335,3 +335,57 @@ def test_empty_camera_frame_exits_nonzero(monkeypatch, capsys):
         monkeypatch, [ord("q")], capture=_EmptyFrameCapture
     ) == 1
     assert "Camera stopped returning frames" in capsys.readouterr().out
+
+
+class _UnknownSizeCapture(_FakeCapture):
+    """A camera whose backend reports NaN instead of a frame size."""
+
+    modes = []
+
+    def __init__(self, index=0):
+        super().__init__(index)
+        type(self).modes = []
+
+    def set(self, prop, value):
+        type(self).modes.append((prop, value))
+        return True
+
+    def get(self, prop):
+        return float("nan")
+
+
+def test_unknown_camera_size_tries_fallback_modes_instead_of_crashing(monkeypatch, capsys):
+    # Some backends report NaN (or inf) from cap.get() when they do
+    # not know the frame size: int() on that raised ValueError and
+    # crashed startup on the first requested mode, before the
+    # fallback modes were ever tried. An unknown size must read as
+    # "not the requested mode" so every fallback is attempted, and
+    # the run then takes the normal camera-failure exit when the
+    # camera returns no frames.
+    assert portal_app._capture_dimension(float("nan")) == 0
+    assert portal_app._capture_dimension(float("inf")) == 0
+    assert portal_app._capture_dimension(None) == 0
+    assert portal_app._capture_dimension(1280.0) == 1280
+    assert portal_app._capture_dimension(-1.0) == -1
+
+    for name in ("CAM_INDEX", "FRAME_W", "FRAME_H", "FULLSCREEN",
+                 "DETECT_DOWNSCALE", "VIGNETTE", "MODEL_PATH"):
+        monkeypatch.setattr(portal_app, name, getattr(portal_app, name))
+    monkeypatch.setattr(portal_app, "ensure_model_downloaded",
+                        lambda: Path("fake.task"))
+    monkeypatch.setattr(portal_app, "_detect_screen_resolution",
+                        lambda: (1920, 1080))
+    monkeypatch.setattr(portal_app.cv2, "VideoCapture", _UnknownSizeCapture)
+    monkeypatch.setattr(portal_app.cv2, "namedWindow", lambda *args, **kwargs: None)
+    monkeypatch.setattr(portal_app.cv2, "resizeWindow", lambda *args, **kwargs: None)
+    monkeypatch.setattr(portal_app.cv2, "destroyAllWindows", lambda: None)
+    monkeypatch.setattr(
+        portal_app.mp_vision.HandLandmarker,
+        "create_from_options",
+        staticmethod(lambda options: _FakeLandmarker()),
+    )
+
+    assert portal_app.main(["--windowed"]) == 1
+    # Width+height set for each of the four requested modes.
+    assert len(_UnknownSizeCapture.modes) == 8
+    assert "Camera feed: 0x0" in capsys.readouterr().out
