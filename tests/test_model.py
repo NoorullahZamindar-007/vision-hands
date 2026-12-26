@@ -296,6 +296,30 @@ def test_non_http_model_url_is_refused_before_download(monkeypatch, tmp_path):
     assert not (tmp_path / "model.task").exists()
 
 
+def test_unparseable_model_url_is_refused_before_download(monkeypatch, tmp_path):
+    # urlparse itself raises ValueError for an invalid IPv6 literal,
+    # and .port raises it for a non-numeric/out-of-range port: the
+    # first used to escape ensure_model as a bare traceback instead
+    # of the friendly download error, and the others were retried
+    # once (sleep included) inside urlopen before failing. All three
+    # are values that cannot work, so refuse them before urlopen.
+    import handportal.model as model_module
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("urlopen must not be called for an unparseable URL")
+
+    monkeypatch.setattr(model_module.urllib.request, "urlopen", _boom)
+    for bad_url in (
+        "https://[::1/model.task",
+        "https://example.com:99999/model.task",
+        "https://example.com:abc/model.task",
+        "https://example.com:0/model.task",
+    ):
+        with pytest.raises(RuntimeError, match="Could not download the hand model"):
+            ensure_model(tmp_path / "model.task", url=bad_url, expected_sha256="0" * 64)
+    assert not (tmp_path / "model.task").exists()
+
+
 def test_whitespace_padded_model_url_is_stripped(monkeypatch, tmp_path):
     # A URL pasted with surrounding whitespace (like the checksum
     # already tolerates) used to fail inside urlopen and report a

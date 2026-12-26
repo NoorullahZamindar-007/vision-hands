@@ -152,6 +152,23 @@ def ensure_model_downloaded():
     return ensure_model(MODEL_PATH)
 
 
+def _capture_dimension(value):
+    """Coerce a cap.get() frame dimension to an int, or 0 if unknown.
+
+    VideoCapture.get returns a float; a backend that does not know
+    the frame size reports 0 or -1, but some report NaN (or inf) —
+    and int() on those raised ValueError/OverflowError, crashing
+    startup before the fallback camera modes below were ever tried.
+    Report 0 instead, which the mode check already treats as
+    "not the requested size" and moves on to the next mode.
+    """
+    try:
+        value = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return int(value) if math.isfinite(value) else 0
+
+
 def _as_bgr_frame(frame):
     """Normalise a camera frame to 3-channel BGR, or None if unusable.
 
@@ -1067,8 +1084,8 @@ def main(argv=None):
     for want_w, want_h in ((FRAME_W, FRAME_H), (1920, 1080), (960, 540), (640, 360)):
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, want_w)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, want_h)
-        got_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        got_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        got_w = _capture_dimension(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        got_h = _capture_dimension(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         if got_w > 0 and got_h > 0 and abs(got_w / got_h - want_w / want_h) < 0.02:
             break
     print(f"Camera feed: {got_w}x{got_h}")

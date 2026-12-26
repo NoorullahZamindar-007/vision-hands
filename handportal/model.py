@@ -92,8 +92,22 @@ def ensure_model(path, url=MODEL_URL, expected_sha256=MODEL_SHA256):
     # that cannot work. A whitespace-padded URL (pasted, like the
     # checksum above) is stripped rather than failing in urlopen.
     url = url.strip()
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        # Reading .port validates it: a non-numeric or out-of-range
+        # port raises ValueError here instead of inside urlopen, where
+        # it was retried once (sleep included) before failing — a
+        # value that cannot work should fail up front like the other
+        # malformed URLs. urlparse itself raises the same ValueError
+        # for an invalid IPv6 literal ("https://[::1/model.task"),
+        # which used to escape as a bare traceback instead of the
+        # friendly download error every other bad URL reports.
+        port = parsed.port
+    except ValueError:
+        raise RuntimeError(
+            f"Could not download the hand model. Check your connection or place it at {target}."
+        ) from None
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc or port == 0:
         raise RuntimeError(
             f"Could not download the hand model. Check your connection or place it at {target}."
         )
