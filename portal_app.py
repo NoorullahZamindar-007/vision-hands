@@ -39,6 +39,7 @@ import atexit
 import math
 import os
 import random
+import re
 import subprocess
 import time
 
@@ -106,6 +107,25 @@ DETECT_DOWNSCALE = config.DETECT_DOWNSCALE  # toggle with 'd' at runtime (off = 
 VIGNETTE         = config.VIGNETTE         # toggle with 'v' at runtime
 
 
+def _parse_resolution_token(token):
+    """Parse a "1920x1080"-style token to (width, height), or None.
+
+    The xrandr/xdpyinfo branches below used to int() both halves
+    directly: an interlaced mode name ("1920x1080i", a real xrandr
+    mode) raised ValueError and aborted the whole probe instead of
+    moving on to the next line, and a "0x0" report was accepted even
+    though the tkinter branch already rejects non-positive sizes —
+    (0, 0) is a truthy tuple, so main() seeded the fullscreen window
+    target with it and the fill/aspect logic ran on a size that does
+    not exist. Take the leading WxH and require both halves positive.
+    """
+    match = re.match(r"(\d+)x(\d+)", token)
+    if match is None:
+        return None
+    width, height = int(match.group(1)), int(match.group(2))
+    return (width, height) if width > 0 and height > 0 else None
+
+
 def _detect_screen_resolution():
     """Best-effort screen resolution via multiple fallbacks (Linux/macOS/Win).
     Returns (width, height) or None."""
@@ -125,10 +145,12 @@ def _detect_screen_resolution():
         out = subprocess.check_output(["xrandr"], stderr=subprocess.DEVNULL, timeout=3).decode()
         for line in out.splitlines():
             if "*" in line:  # the line with the asterisk is the current mode
-                res = line.split()[0]  # e.g. "1920x1080"
-                parts = res.split("x")
-                if len(parts) == 2:
-                    return (int(parts[0]), int(parts[1]))
+                # e.g. "1920x1080" (or "1920x1080i" for an interlaced
+                # mode); an unusable token skips to the next mode line
+                # instead of aborting the probe.
+                resolution = _parse_resolution_token(line.split()[0])
+                if resolution is not None:
+                    return resolution
     except Exception:
         pass
     # 3. xdpyinfo (Linux/X11)
@@ -137,10 +159,9 @@ def _detect_screen_resolution():
         for line in out.splitlines():
             if "dimensions:" in line:
                 # e.g. "  dimensions:    1920x1080 pixels ..."
-                token = line.split()[1]  # "1920x1080"
-                parts = token.split("x")
-                if len(parts) == 2:
-                    return (int(parts[0]), int(parts[1]))
+                resolution = _parse_resolution_token(line.split()[1])
+                if resolution is not None:
+                    return resolution
     except Exception:
         pass
     # 4. Hard fallback — common 16:9 resolution
