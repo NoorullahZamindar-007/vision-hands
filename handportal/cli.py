@@ -25,6 +25,14 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if args.camera < 0:
         parser.error("camera index must be non-negative")
+    if args.camera > 2**31 - 1:
+        # OpenCV takes the index as a C int: a pasted/typo'd value past
+        # int32 (e.g. --camera 999999999999999999999) reached
+        # cv2.VideoCapture in main() and died with a bare cv2.error
+        # traceback instead of the "Could not open webcam" message an
+        # in-range but absent camera gets. Reject it as a usage error
+        # like the other out-of-range options above.
+        parser.error("camera index is too large")
     if args.width <= 0 or args.height <= 0:
         parser.error("width and height must be positive")
     if args.width > 7680 or args.height > 4320:

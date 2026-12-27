@@ -34,6 +34,19 @@ def test_cli_rejects_negative_camera_index():
         parse_args(["--camera", "-1"])
 
 
+def test_cli_rejects_camera_index_past_int32():
+    # Only "non-negative" was checked, so a pasted/typo'd index past
+    # int32 reached cv2.VideoCapture in main() and died with a bare
+    # cv2.error traceback instead of a clear usage error (an in-range
+    # but absent camera at least gets "Could not open webcam").
+    with pytest.raises(SystemExit):
+        parse_args(["--camera", str(2**31)])
+    with pytest.raises(SystemExit):
+        parse_args(["--camera", "999999999999999999999"])
+    # Backend-encoded indices (e.g. 700 + device) stay valid.
+    assert parse_args(["--camera", "700"]).camera == 700
+
+
 def test_cli_rejects_out_of_range_pinch_threshold():
     with pytest.raises(SystemExit):
         parse_args(["--pinch-threshold", "0.5"])

@@ -585,6 +585,31 @@ def test_detect_screen_resolution_parses_xdpyinfo(monkeypatch):
     assert portal_app._detect_screen_resolution() == (2560, 1440)
 
 
+def test_detect_screen_resolution_handles_interlaced_and_zero_modes(monkeypatch):
+    # An interlaced xrandr mode is named "1920x1080i": int("1080i")
+    # raised ValueError and aborted the whole probe, so a display
+    # running an interlaced current mode fell through to the 1080p
+    # guess even though xrandr knew the real size.
+    monkeypatch.setitem(sys.modules, "tkinter", None)
+    xrandr = "   1920x1080i     60.00*+\n   1280x720      60.00\n"
+    monkeypatch.setattr(
+        subprocess, "check_output", lambda *args, **kwargs: xrandr.encode()
+    )
+    assert portal_app._detect_screen_resolution() == (1920, 1080)
+
+    # A "0x0" report was accepted (unlike the tkinter branch, which
+    # rejects non-positive sizes): (0, 0) is truthy, so main() seeded
+    # the fullscreen window target with a size that does not exist.
+    # It must fall through to the next probe / the 1080p fallback.
+    def _fake_check_output(cmd, *args, **kwargs):
+        if cmd == ["xrandr"]:
+            return b"   0x0     60.00*+\n"
+        return b"  dimensions:    0x0 pixels\n"
+
+    monkeypatch.setattr(subprocess, "check_output", _fake_check_output)
+    assert portal_app._detect_screen_resolution() == (1920, 1080)
+
+
 def test_build_quad_returns_none_for_short_or_malformed_hand():
     # A hand list shorter than INDEX_TIP (or a landmark without .x/.y)
     # used to raise IndexError/AttributeError in the render loop; the
