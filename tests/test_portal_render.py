@@ -907,3 +907,78 @@ def test_blend_panel_and_fill_window_tolerate_bad_offsets_and_sizes():
     # A float window size truncates to whole pixels instead of
     # crashing the crop slice.
     assert portal_app._fill_window(frame, 50.9, 50.9).shape == (50, 50, 3)
+
+
+def test_render_portal_normalises_or_drops_bad_effect_output():
+    # The built-in effects always return a same-size BGR uint8 image,
+    # but a custom effect returning the wrong shape, None, or a BGRA
+    # frame used to die inside the cv2 blend with a bare cv2.error,
+    # and an int16 result wrapped uint8 (300 rendered as 44). A
+    # malformed output now drops that frame's portal, a convertible
+    # one (gray/BGRA/list/int16) renders saturated, and a malformed
+    # previous effect only loses the crossfade.
+    for bad in (
+        lambda crop: None,
+        lambda crop: np.zeros((2, 2, 3), dtype=np.uint8),
+        lambda crop: np.full(crop.shape[:2] + (2,), 200, dtype=np.uint8),
+        lambda crop: "not an image",
+    ):
+        frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+        portal_app.render_portal_into_quad(frame, bad, _quad())
+        assert np.all(frame == 100)
+
+    for convertible in (
+        lambda crop: np.full(crop.shape[:2], 200, dtype=np.uint8),
+        lambda crop: np.dstack(
+            [np.full(crop.shape, 200, dtype=np.uint8),
+             np.full(crop.shape[:2], 255, dtype=np.uint8)]
+        ),
+        lambda crop: np.full(crop.shape, 200, dtype=np.uint8).tolist(),
+        lambda crop: np.full(crop.shape, 300, dtype=np.int16),
+    ):
+        frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+        portal_app.render_portal_into_quad(frame, convertible, _quad())
+        assert frame[100, 100].max() >= 200
+
+    frame = np.full((200, 200, 3), 100, dtype=np.uint8)
+    portal_app.render_portal_into_quad(
+        frame, _solid(200), _quad(),
+        prev_effect_fn=lambda crop: None, blend=0.5,
+    )
+    assert np.all(frame[100, 100] == 200)
+
+
+def test_malformed_particles_are_dropped_not_fatal():
+    # A particle with a NaN life never expired (nan <= 0 is False), so
+    # it drifted forever until its position overflowed and crashed
+    # draw_particles; a non-finite/non-numeric centre or size crashed
+    # int()/cv2.circle directly. Malformed particles are now dropped
+    # on update and skipped/clamped on draw, like other decoration.
+    good = portal_app.Particle(100.0, 100.0, 10.0, 0.0, 1.0, 0.4)
+    bad = [
+        portal_app.Particle(0.0, 0.0, 10.0, 0.0, float("nan"), 0.4),
+        portal_app.Particle(float("inf"), 0.0, 0.0, 0.0, 1.0, 0.4),
+        portal_app.Particle(0.0, 0.0, float("nan"), 0.0, 1.0, 0.4),
+        portal_app.Particle("x", 0.0, 0.0, 0.0, 1.0, 0.4),
+        portal_app.Particle(1.7e308, 0.0, 1e308, 0.0, 1.0, 0.4),
+    ]
+    assert portal_app.update_particles([good, *bad], dt=0.1) == [good]
+
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    portal_app.draw_particles(
+        frame,
+        [
+            portal_app.Particle(float("nan"), 10.0, 0.0, 0.0, 1.0, 0.4),
+            portal_app.Particle(1e30, 10.0, 0.0, 0.0, 1.0, 0.4),
+            portal_app.Particle(10.0, 10.0, 0.0, 0.0, float("nan"), float("nan")),
+            good,
+        ],
+        (0, 255, 0),
+    )
+    assert frame[100, 101].max() > 0
+    # A finite-but-huge size saturates instead of overflowing round().
+    portal_app.draw_particles(
+        np.zeros((20, 20, 3), dtype=np.uint8),
+        [portal_app.Particle(10.0, 10.0, 0.0, 0.0, 1.0, 1e308)],
+        (0, 255, 0),
+    )
