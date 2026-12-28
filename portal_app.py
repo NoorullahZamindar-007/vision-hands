@@ -51,7 +51,7 @@ from mediapipe.tasks.python import vision as mp_vision
 
 from handportal import config
 from handportal.cli import parse_args
-from handportal.effects import EFFECT_NAMES, EFFECTS
+from handportal.effects import EFFECT_NAMES, EFFECTS, _as_bgr
 from handportal.gestures import PinchTrigger
 from handportal.gestures import pinch_distance as gesture_pinch_distance
 from handportal.model import ensure_model
@@ -475,6 +475,21 @@ def _as_quad(quad_pts):
     return np.clip(quad, -(2**30), 2**30)
 
 
+def _as_effect_output(output, crop_shape):
+    """Normalise an effect result to a BGR image of the crop, or None.
+
+    See render_portal_into_quad: anything that is not a same-size
+    grayscale/BGR/BGRA image is dropped rather than crashing the
+    composite. _as_bgr does the conversion/saturation and raises
+    ValueError for empty or non-numeric output.
+    """
+    try:
+        image = _as_bgr(output)
+    except (TypeError, ValueError):
+        return None
+    return image if image.shape == crop_shape else None
+
+
 def render_portal_into_quad(frame, effect_fn, quad_pts,
                             prev_effect_fn=None, blend=1.0, alpha=1.0):
     """
@@ -528,10 +543,23 @@ def render_portal_into_quad(frame, effect_fn, quad_pts,
 
     # crop is a view — every effect returns a fresh array, never writes input
     crop = frame[y_min:y_max, x_min:x_max]
-    processed = effect_fn(crop)
+    # The built-in effects always return a same-size BGR uint8 image,
+    # but a custom effect that returns the wrong shape, None, a plain
+    # list, or a BGRA frame used to die inside the cv2 blend below
+    # with a bare cv2.error, and an int16/float result wrapped uint8
+    # (300 rendered as 44). Normalise the output like the effects
+    # normalise their input (gray/BGRA in, saturated BGR out); an
+    # output that is not an image of the crop at all drops this
+    # frame's portal instead of killing the render loop.
+    processed = _as_effect_output(effect_fn(crop), crop.shape)
+    if processed is None:
+        return
     if prev_effect_fn is not None:
-        prev = prev_effect_fn(crop)
-        processed = cv2.addWeighted(processed, float(blend), prev, 1.0 - float(blend), 0)
+        prev = _as_effect_output(prev_effect_fn(crop), crop.shape)
+        # A malformed previous effect only loses the crossfade; the
+        # new effect still renders on its own.
+        if prev is not None:
+            processed = cv2.addWeighted(processed, float(blend), prev, 1.0 - float(blend), 0)
 
     # feathered mask: fill the quad shape, then soften the edge a few px
     rh, rw = y_max - y_min, x_max - x_min
@@ -700,6 +728,15 @@ def spawn_particles(particles, quad_pts, count):
             random.uniform(0.25, 0.5)))
 
 
+def _finite_number(value):
+    """Coerce a particle field to a finite float, or None if unusable."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def update_particles(particles, dt):
     # A negative dt (a caller passing wall-clock time across an
     # adjustment) used to grow particle life and accelerate them
@@ -717,6 +754,15 @@ def update_particles(particles, dt):
     drag = math.exp(-1.8 * dt)
     alive = []
     for p in particles:
+        # A particle with a non-finite/non-numeric life never expired
+        # (nan <= 0 is False), so it drifted forever until its
+        # position overflowed to inf and crashed draw_particles; a
+        # non-finite position/velocity poisoned it the same way.
+        # Drop such a particle like an expired one.
+        fields = [_finite_number(v) for v in (p.life, p.x, p.y, p.vx, p.vy)]
+        if any(v is None for v in fields):
+            continue
+        p.life, p.x, p.y, p.vx, p.vy = fields
         p.life -= dt
         if p.life <= 0:
             continue
@@ -724,17 +770,39 @@ def update_particles(particles, dt):
         p.y += p.vy * dt
         p.vx *= drag
         p.vy *= drag
+        if not (math.isfinite(p.x) and math.isfinite(p.y)):
+            continue
         alive.append(p)
     return alive
 
 
 def draw_particles(frame, particles, color):
     for p in particles:
+        # A non-finite/non-numeric centre or size used to crash int()
+        # (or cv2.circle, for a finite centre/size past int32) and
+        # kill the render loop over pure decoration; skip that
+        # particle and saturate the rest like the quad coordinates.
+        x = _finite_number(p.x)
+        y = _finite_number(p.y)
+        size = _finite_number(p.size)
+        if x is None or y is None or size is None:
+            continue
         # A particle with max_life 0 used to raise ZeroDivisionError
         # here; it has no life left to show, so draw it fully faded.
-        a = max(0.0, p.life / p.max_life) if p.max_life else 0.0
-        r = max(1, int(round(p.size * (2.2 + 3.0 * a))))
-        cv2.circle(frame, (int(p.x), int(p.y)), r, _dim(color, 0.65 * a), -1, cv2.LINE_AA)
+        # The same goes for a non-finite/non-positive max_life or a
+        # non-finite life, and the fade ratio saturates to 0..1.
+        life = _finite_number(p.life)
+        max_life = _finite_number(p.max_life)
+        if life is None or max_life is None or max_life <= 0:
+            a = 0.0
+        else:
+            a = max(0.0, min(1.0, life / max_life))
+        # Clamp size before scaling: a finite-but-huge size overflowed
+        # the product to inf, and round(inf) raised OverflowError.
+        r = max(1, min(4096, int(round(max(0.0, min(size, 4096.0)) * (2.2 + 3.0 * a)))))
+        center = (int(max(-(2**30), min(2**30, round(x)))),
+                  int(max(-(2**30), min(2**30, round(y)))))
+        cv2.circle(frame, center, r, _dim(color, 0.65 * a), -1, cv2.LINE_AA)
 
 
 # ----------------------------------------------------------------------
