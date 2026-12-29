@@ -389,3 +389,19 @@ def test_unknown_camera_size_tries_fallback_modes_instead_of_crashing(monkeypatc
     # Width+height set for each of the four requested modes.
     assert len(_UnknownSizeCapture.modes) == 8
     assert "Camera feed: 0x0" in capsys.readouterr().out
+
+
+def test_parse_resolution_token_rejects_absurd_sizes():
+    # A garbled probe line must skip to the next fallback, not abort
+    # the probe (int-string digit limit) or seed a nonexistent window.
+    assert portal_app._parse_resolution_token("1920x1080i") == (1920, 1080)
+    assert portal_app._parse_resolution_token("999999999x999999999") is None
+    assert portal_app._parse_resolution_token("9" * 5000 + "x1080") is None
+    assert portal_app._parse_resolution_token(None) is None
+    assert portal_app._parse_resolution_token("0x1080") is None
+
+
+def test_capture_dimension_rejects_absurd_finite_values():
+    assert portal_app._capture_dimension(1e30) == 0
+    assert portal_app._capture_dimension(True) == 0
+    assert portal_app._capture_dimension(7680.0) == 7680

@@ -119,11 +119,20 @@ def _parse_resolution_token(token):
     target with it and the fill/aspect logic ran on a size that does
     not exist. Take the leading WxH and require both halves positive.
     """
-    match = re.match(r"(\d+)x(\d+)", token)
+    if not isinstance(token, str):
+        return None
+    # Cap each half at 5 digits before int(): a garbled probe line with
+    # thousands of digits raised ValueError from Python's int-string
+    # limit and aborted the probe, and an absurd-but-parseable size
+    # (999999999x999999999) seeded the fullscreen window target with a
+    # size no display has. No real mode exceeds 16384 in either half.
+    match = re.match(r"(\d{1,5})x(\d{1,5})(?!\d)", token)
     if match is None:
         return None
     width, height = int(match.group(1)), int(match.group(2))
-    return (width, height) if width > 0 and height > 0 else None
+    if 0 < width <= 16384 and 0 < height <= 16384:
+        return (width, height)
+    return None
 
 
 def _detect_screen_resolution():
@@ -183,11 +192,20 @@ def _capture_dimension(value):
     Report 0 instead, which the mode check already treats as
     "not the requested size" and moves on to the next mode.
     """
+    if isinstance(value, bool):
+        return 0
     try:
         value = float(value)
     except (TypeError, ValueError, OverflowError):
         return 0
-    return int(value) if math.isfinite(value) else 0
+    # A finite-but-absurd report (1e30 from a broken backend) int()ed
+    # to a 31-digit "dimension" that flowed into mode comparisons and
+    # the startup log; no camera mode exceeds 8K, so treat anything
+    # past that as unknown like NaN/inf. -1 stays -1 (existing tests
+    # and the mode check rely on it reading as "not the requested size").
+    if not math.isfinite(value) or value > 7680:
+        return 0
+    return int(value)
 
 
 def _as_bgr_frame(frame):
