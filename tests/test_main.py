@@ -405,3 +405,9 @@ def test_capture_dimension_rejects_absurd_finite_values():
     assert portal_app._capture_dimension(1e30) == 0
     assert portal_app._capture_dimension(True) == 0
     assert portal_app._capture_dimension(7680.0) == 7680
+    # The negative side was uncapped: -1e30 int()ed to a 31-digit
+    # negative "dimension" in the startup log. -1 stays the unknown
+    # sentinel; anything below it is unknown (0), not a size.
+    assert portal_app._capture_dimension(-1e30) == 0
+    assert portal_app._capture_dimension(-99999.0) == 0
+    assert portal_app._capture_dimension(-1.0) == -1
