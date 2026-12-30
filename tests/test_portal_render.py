@@ -982,3 +982,17 @@ def test_malformed_particles_are_dropped_not_fatal():
         [portal_app.Particle(10.0, 10.0, 0.0, 0.0, 1.0, 1e308)],
         (0, 255, 0),
     )
+
+
+def test_particle_entries_missing_fields_are_dropped_not_fatal():
+    # Malformed field *values* were already dropped/skipped, but an
+    # entry missing the fields entirely (None, a dict, a partial
+    # object) raised AttributeError on p.life/p.x before the value
+    # check could run, killing the render loop over decoration.
+    good = portal_app.Particle(100.0, 100.0, 10.0, 0.0, 1.0, 0.4)
+    partial = SimpleNamespace(x=10.0, y=10.0)
+    assert portal_app.update_particles([None, {}, partial, good], dt=0.1) == [good]
+
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    portal_app.draw_particles(frame, [None, {}, partial, good], (0, 255, 0))
+    assert frame[100, 101].max() > 0

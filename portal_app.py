@@ -201,9 +201,12 @@ def _capture_dimension(value):
     # A finite-but-absurd report (1e30 from a broken backend) int()ed
     # to a 31-digit "dimension" that flowed into mode comparisons and
     # the startup log; no camera mode exceeds 8K, so treat anything
-    # past that as unknown like NaN/inf. -1 stays -1 (existing tests
-    # and the mode check rely on it reading as "not the requested size").
-    if not math.isfinite(value) or value > 7680:
+    # past that as unknown like NaN/inf. The negative side had the
+    # same hole: -1e30 int()ed to a 31-digit negative "dimension" in
+    # the log. -1 itself stays -1 (existing tests and the mode check
+    # rely on it reading as "not the requested size"), but anything
+    # below that sentinel is unknown, not a size.
+    if not math.isfinite(value) or value > 7680 or value < -1:
         return 0
     return int(value)
 
@@ -776,11 +779,23 @@ def update_particles(particles, dt):
         # (nan <= 0 is False), so it drifted forever until its
         # position overflowed to inf and crashed draw_particles; a
         # non-finite position/velocity poisoned it the same way.
-        # Drop such a particle like an expired one.
-        fields = [_finite_number(v) for v in (p.life, p.x, p.y, p.vx, p.vy)]
+        # Drop such a particle like an expired one. An entry that is
+        # not a particle at all (None, a dict, a partial object with
+        # no life/x/y/vx/vy) raised AttributeError on the field access
+        # itself, before _finite_number could drop it — read the
+        # fields with getattr so a missing one drops the same way,
+        # and an immutable particle-like entry (a namedtuple) drops
+        # instead of raising on the write-back below.
+        fields = [
+            _finite_number(getattr(p, name, None))
+            for name in ("life", "x", "y", "vx", "vy")
+        ]
         if any(v is None for v in fields):
             continue
-        p.life, p.x, p.y, p.vx, p.vy = fields
+        try:
+            p.life, p.x, p.y, p.vx, p.vy = fields
+        except (AttributeError, TypeError):
+            continue
         p.life -= dt
         if p.life <= 0:
             continue
@@ -800,17 +815,20 @@ def draw_particles(frame, particles, color):
         # (or cv2.circle, for a finite centre/size past int32) and
         # kill the render loop over pure decoration; skip that
         # particle and saturate the rest like the quad coordinates.
-        x = _finite_number(p.x)
-        y = _finite_number(p.y)
-        size = _finite_number(p.size)
+        # An entry missing the fields entirely (None, a partial
+        # object) raised AttributeError on access, before the check
+        # could skip it — getattr, as in update_particles.
+        x = _finite_number(getattr(p, "x", None))
+        y = _finite_number(getattr(p, "y", None))
+        size = _finite_number(getattr(p, "size", None))
         if x is None or y is None or size is None:
             continue
         # A particle with max_life 0 used to raise ZeroDivisionError
         # here; it has no life left to show, so draw it fully faded.
         # The same goes for a non-finite/non-positive max_life or a
         # non-finite life, and the fade ratio saturates to 0..1.
-        life = _finite_number(p.life)
-        max_life = _finite_number(p.max_life)
+        life = _finite_number(getattr(p, "life", None))
+        max_life = _finite_number(getattr(p, "max_life", None))
         if life is None or max_life is None or max_life <= 0:
             a = 0.0
         else:
