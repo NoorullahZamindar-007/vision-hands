@@ -147,3 +147,17 @@ def test_effects_reject_non_numeric_pixels():
         for effect in portal_app.EFFECTS:
             with pytest.raises(ValueError, match="numeric pixels"):
                 effect(bad)
+
+
+def test_effects_scale_boolean_mask_frames_to_full_range():
+    # A boolean mask cast to uint8 as 0/1, so effects rendered it
+    # near-black; True must become 255 (white), False 0.
+    image = np.zeros((16, 16), dtype=bool)
+    image[:, 8:] = True
+    for effect in portal_app.EFFECTS:
+        result = effect(image.copy())
+        assert result.shape == (16, 16, 3)
+        assert result.dtype == np.uint8
+    # Duotone maps gray through a LUT: white half must be the light
+    # colour, not the near-black a 1-valued pixel produced.
+    assert portal_app.EFFECTS[-1](image)[0, 15].max() > 200

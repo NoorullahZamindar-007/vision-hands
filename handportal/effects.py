@@ -29,6 +29,12 @@ def _as_bgr(image):
         # non-real-numeric pixels with the same ValueError as a bad
         # shape instead.
         raise ValueError("effect image must contain numeric pixels.")
+    if image.dtype == bool:
+        # A boolean mask frame (a thresholded segmentation, say)
+        # cast straight to uint8 as 0/1, so every effect rendered
+        # it near-black instead of black/white. Scale it to the
+        # full range like any other binary image.
+        image = image.astype(np.uint8) * 255
     if image.dtype != np.uint8:
         # clip() leaves NaN untouched, and casting NaN to uint8 is
         # undefined (plus a RuntimeWarning per call in the render
