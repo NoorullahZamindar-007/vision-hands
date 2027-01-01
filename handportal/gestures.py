@@ -36,6 +36,16 @@ def pinch_distance(hand, thumb_tip=4, index_tip=8, aspect=1.0):
     # NaN — PinchTrigger already drops non-finite readings, so the
     # frame is skipped like a missing hand. A dict-style hand without
     # int keys raises KeyError the same way, so it is dropped too.
+    # A negative tip index did not raise: Python wraps it, so
+    # thumb_tip=-1 silently measured the last landmark (pinky tip)
+    # instead of the thumb, and thumb_tip=True measured landmark 1.
+    # A wrong-landmark distance can fire/suppress a pinch on a real
+    # hand, so reject non-index tips as NaN like a malformed hand.
+    if any(
+        isinstance(tip, bool) or not isinstance(tip, numbers.Integral) or tip < 0
+        for tip in (thumb_tip, index_tip)
+    ):
+        return float("nan")
     try:
         return normalized_distance(hand[thumb_tip], hand[index_tip], aspect)
     except (IndexError, AttributeError, TypeError, KeyError, OverflowError):

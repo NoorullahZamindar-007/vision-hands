@@ -281,3 +281,19 @@ def test_huge_int_values_do_not_raise_overflow_error():
     assert trigger.update([10**400]) is False
     assert trigger.armed is True  # ...and the huge reading re-armed it
     assert trigger.update([-10**400]) is False
+
+
+def test_pinch_distance_rejects_negative_and_bool_tip_indexes():
+    # A negative tip index wraps in Python, so thumb_tip=-1 silently
+    # measured the last landmark (pinky tip) and thumb_tip=True
+    # measured landmark 1 — a wrong-landmark distance that could
+    # fire/suppress a pinch instead of reading as no pinch (NaN).
+    import math
+
+    hand = [point(i / 100, 0) for i in range(21)]
+    assert math.isnan(pinch_distance(hand, thumb_tip=-1, index_tip=8))
+    assert math.isnan(pinch_distance(hand, thumb_tip=4, index_tip=-13))
+    assert math.isnan(pinch_distance(hand, thumb_tip=True, index_tip=8))
+    assert math.isnan(pinch_distance(hand, thumb_tip=4.0, index_tip=8))
+    # The real tips still measure normally.
+    assert pinch_distance(hand) == pytest.approx(0.04)

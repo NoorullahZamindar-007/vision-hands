@@ -224,15 +224,17 @@ def _as_bgr_frame(frame):
     """
     if frame is None or getattr(frame, "size", 0) == 0:
         return None
-    if frame.ndim == 2:
-        return cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-    if frame.ndim == 3 and frame.shape[2] == 1:
-        return cv2.cvtColor(frame[:, :, 0], cv2.COLOR_GRAY2BGR)
-    if frame.ndim == 3 and frame.shape[2] == 4:
-        return cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-    if frame.ndim == 3 and frame.shape[2] == 3:
-        return frame
-    return None
+    # Delegate to the effects' normaliser: this copy only handled
+    # uint8, so a bool/int32 grayscale frame crashed cvtColor with a
+    # bare cv2.error (killing the capture loop instead of reading as
+    # an unusable frame), and a bool/float/uint16 BGR frame passed
+    # through untouched to break (or render near-black in) the
+    # downstream pipeline. _as_bgr scales/clips those to uint8 BGR
+    # and raises ValueError for anything truly unusable.
+    try:
+        return _as_bgr(frame)
+    except (ValueError, cv2.error):
+        return None
 
 
 # ----------------------------------------------------------------------
