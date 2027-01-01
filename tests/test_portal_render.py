@@ -996,3 +996,29 @@ def test_particle_entries_missing_fields_are_dropped_not_fatal():
     frame = np.zeros((200, 200, 3), dtype=np.uint8)
     portal_app.draw_particles(frame, [None, {}, partial, good], (0, 255, 0))
     assert frame[100, 101].max() > 0
+
+
+def test_as_bgr_frame_normalises_non_uint8_frames():
+    # _as_bgr_frame only handled uint8: a bool/int32 grayscale frame
+    # crashed cvtColor with a bare cv2.error instead of reading as an
+    # unusable frame, and a bool BGR frame passed through untouched
+    # (rendering near-black downstream). It now delegates to the
+    # effects normaliser, like the effect inputs already did.
+    bool_gray = portal_app._as_bgr_frame(np.ones((4, 4), dtype=bool))
+    assert bool_gray.shape == (4, 4, 3)
+    assert bool_gray.dtype == np.uint8
+    assert bool_gray[0, 0].tolist() == [255, 255, 255]
+
+    bool_bgr = portal_app._as_bgr_frame(np.ones((4, 4, 3), dtype=bool))
+    assert bool_bgr.dtype == np.uint8
+    assert bool_bgr[0, 0].tolist() == [255, 255, 255]
+
+    int_gray = portal_app._as_bgr_frame(np.full((4, 4), 100, dtype=np.int32))
+    assert int_gray.shape == (4, 4, 3)
+    assert int_gray[0, 0].tolist() == [100, 100, 100]
+
+    # Truly unusable frames still read as None, not a crash.
+    assert portal_app._as_bgr_frame(np.zeros((4, 4, 2), dtype=np.uint8)) is None
+    assert portal_app._as_bgr_frame(np.array([["a"] * 3] * 2)) is None
+    assert portal_app._as_bgr_frame(None) is None
+    assert portal_app._as_bgr_frame(np.zeros((0, 0, 3), dtype=np.uint8)) is None
