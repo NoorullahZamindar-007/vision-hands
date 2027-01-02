@@ -848,6 +848,26 @@ def draw_particles(frame, particles, color):
 # ----------------------------------------------------------------------
 def make_vignette_layer(w, h, strength=0.30, inner=0.45):
     """Pre-computed radial vignette as a uint8 BGR layer (0 = black)."""
+    # The dimensions went straight into np.mgrid: a string/None size
+    # died with a bare AttributeError ("'tuple' object has no
+    # attribute 'step'"), a negative one with "negative dimensions
+    # are not allowed", a float 10.5 silently built an 11-wide layer
+    # that then failed to broadcast against the frame, and an absurd
+    # size tried to allocate the full layer as float32 grids (the
+    # CLI caps frames at 8K for exactly this allocation). Reject
+    # anything that is not a plausible frame size up front.
+    dims = []
+    for value in (w, h):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("vignette width and height must be positive integers.")
+        if isinstance(value, float) and (
+            not math.isfinite(value) or int(value) != value
+        ):
+            raise ValueError("vignette width and height must be positive integers.")
+        dims.append(int(value))
+    w, h = dims
+    if not (0 < w <= 7680 and 0 < h <= 4320):
+        raise ValueError("vignette width and height must be at most 7680x4320.")
     # A strength above 1 drives the layer below zero, which wraps uint8
     # (the corners came back mid-grey instead of black); saturate to
     # 0..1 like the other render parameters, and fall back to the
@@ -1061,6 +1081,26 @@ def build_effect_panel(effect_idx, name, from_name, anim_p, accent):
     # their endpoints); saturate it like the other render parameters,
     # falling back to the settled label (see _clamped_number).
     anim_p = _clamped_number(anim_p, 1.0, 0.0, 1.0)
+    # The index and labels were the HUD inputs not yet saturated: a
+    # string/float/None index crashed the f"{effect_idx + 1:02d}"
+    # format below, and a non-string name/from_name crashed
+    # _text_width — each killing the render loop over a decorative
+    # panel. Fall back to the first effect / no label, like the
+    # other bad HUD values fall back to their defaults.
+    if (
+        isinstance(effect_idx, bool)
+        or not isinstance(effect_idx, (int, float))
+        or (
+            isinstance(effect_idx, float)
+            and (not math.isfinite(effect_idx) or int(effect_idx) != effect_idx)
+        )
+    ):
+        effect_idx = 0
+    effect_idx = max(0, min(98, int(effect_idx)))
+    if not isinstance(name, str):
+        name = ""
+    if not isinstance(from_name, str):
+        from_name = None
     font_num = _font(13, bold=True)
     font_name = _font(28, bold=True)
     name_w = _text_width(name, font_name)
