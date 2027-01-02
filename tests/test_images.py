@@ -161,3 +161,16 @@ def test_effects_scale_boolean_mask_frames_to_full_range():
     # Duotone maps gray through a LUT: white half must be the light
     # colour, not the near-black a 1-valued pixel produced.
     assert portal_app.EFFECTS[-1](image)[0, 15].max() > 200
+
+
+def test_vignette_rejects_bad_dimensions():
+    # Dimensions went straight into np.mgrid: "10"/None died with a
+    # bare AttributeError, -5 with "negative dimensions", 10.5 built
+    # an 11-wide layer that would not broadcast against the frame,
+    # and an absurd size tried to allocate float32 grids for it.
+    for bad in (("10", 10), (None, 10), (-5, 10), (10, 0), (10.5, 10),
+                (True, 10), (7681, 10), (10, 4321), (float("nan"), 10)):
+        with pytest.raises(ValueError, match="vignette"):
+            portal_app.make_vignette_layer(*bad)
+    # An integral float size is still a size.
+    assert portal_app.make_vignette_layer(64.0, 48.0).shape == (48, 64, 3)

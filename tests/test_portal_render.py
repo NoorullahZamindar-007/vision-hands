@@ -1022,3 +1022,21 @@ def test_as_bgr_frame_normalises_non_uint8_frames():
     assert portal_app._as_bgr_frame(np.array([["a"] * 3] * 2)) is None
     assert portal_app._as_bgr_frame(None) is None
     assert portal_app._as_bgr_frame(np.zeros((0, 0, 3), dtype=np.uint8)) is None
+
+
+def test_effect_panel_tolerates_bad_index_and_labels():
+    # A string/float/None index crashed the f"{effect_idx + 1:02d}"
+    # format and a non-string name/from_name crashed _text_width,
+    # killing the render loop over a decorative HUD panel.
+    if not portal_app.PIL_AVAILABLE:
+        pytest.skip("PIL is unavailable")
+
+    settled = portal_app.build_effect_panel(0, "Thermal", None, 1.0, (255, 170, 64))
+    for bad_idx in ("1", 1.5, None, True, float("inf"), float("nan"), -1):
+        panel = portal_app.build_effect_panel(
+            bad_idx, "Thermal", None, 1.0, (255, 170, 64)
+        )
+        assert np.array_equal(panel, settled)
+    # Non-string labels render as no label instead of crashing.
+    panel = portal_app.build_effect_panel(0, None, 123, 1.0, (255, 170, 64))
+    assert panel.shape[0] == 62 and panel.shape[2] == 4
